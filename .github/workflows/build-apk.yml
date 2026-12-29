@@ -77,72 +77,73 @@ jobs:
       - name: Run unit tests, build Debug & Release APKs
         run: ./gradlew test assembleDebug assembleRelease --stacktrace
 
-      - name: Zipalign (16KB/4B) & CLI Sign (V1 + V2 + V3) + Verify Installability
+      - name: Verify Gradle-Signed Release & Debug APKs (V1+V2+V3, aapt2, Icon & unzip -l Asset Proof)
         run: |
           BUILD_TOOLS=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name "35.*" | sort -V | tail -n 1)
           ZIPALIGN="${BUILD_TOOLS}/zipalign"
           APKSIGNER="${BUILD_TOOLS}/apksigner"
           AAPT2="${BUILD_TOOLS}/aapt2"
 
-          # 1. Universal Debug APK backup
-          cp app/build/outputs/apk/debug/app-debug.apk Armax-v1.0-debug-installable.apk
-
-          # 2. Zipalign STRICTLY BEFORE apksigner sign (V1 + V2 + V3 enabled for Android 11-15!)
           RAW_REL=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           test -n "$RAW_REL"
-          "$ZIPALIGN" -p -f -v 4 "$RAW_REL" Armax-v1.0-aligned.apk >/dev/null
-          "$APKSIGNER" sign \
-            --ks "$ARMAX_KEYSTORE_PATH" \
-            --ks-key-alias "$ARMAX_KEY_ALIAS" \
-            --ks-pass "env:ARMAX_STORE_PASSWORD" \
-            --key-pass "env:ARMAX_KEY_PASSWORD" \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            --out Armax-v1.0-release-signed.apk \
-            Armax-v1.0-aligned.apk
-          rm -f Armax-v1.0-aligned.apk
+          cp "$RAW_REL" Armax-v1.0.1-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Armax-v1.0.1-debug.apk
 
-          echo "=== VERIFY RELEASE SIGNATURE (MUST BE V1+V2+V3 TRUE) ==="
-          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 Armax-v1.0-release-signed.apk | tee release_sig.txt
+          echo "=== VERIFY RELEASE SIGNATURE (V1+V2+V3 TRUE) ==="
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 Armax-v1.0.1-release.apk > release_sig.txt
+          grep -v "WARNING: META-INF/" release_sig.txt
           grep -q "Verified using v1 scheme (JAR signing): true" release_sig.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" release_sig.txt
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" release_sig.txt
 
           echo "=== VERIFY ZIPALIGN ==="
-          "$ZIPALIGN" -c -p 4 Armax-v1.0-release-signed.apk
+          "$ZIPALIGN" -c -p 4 Armax-v1.0.1-release.apk
 
           echo "=== VERIFY RELEASE BADGING ==="
-          "$AAPT2" dump badging Armax-v1.0-release-signed.apk > release_badging.txt
+          "$AAPT2" dump badging Armax-v1.0.1-release.apk > release_badging.txt
           head -n 20 release_badging.txt
-          grep -E "minSdkVersion:|targetSdkVersion:|launchable-activity:|uses-feature|native-code:" release_badging.txt || true
+          grep -E "application-icon-|application-label:|minSdkVersion:|targetSdkVersion:|launchable-activity:|uses-feature|native-code:" release_badging.txt || true
+          grep -q "application-label:'Armax'" release_badging.txt
+          grep -q "application-icon-" release_badging.txt
           grep -qE "(minSdkVersion|sdkVersion):'30'" release_badging.txt
           grep -q "targetSdkVersion:'35'" release_badging.txt
           grep -q "launchable-activity:" release_badging.txt
 
           echo "=== VERIFY DEBUG SIGNATURE & BADGING ==="
-          "$APKSIGNER" verify --verbose --print-certs Armax-v1.0-debug-installable.apk > debug_sig.txt
-          head -n 15 debug_sig.txt
-          "$AAPT2" dump badging Armax-v1.0-debug-installable.apk > debug_badging.txt
-          head -n 15 debug_badging.txt
-          grep -E "minSdkVersion:|targetSdkVersion:|launchable-activity:" debug_badging.txt || true
+          "$APKSIGNER" verify --verbose --print-certs Armax-v1.0.1-debug.apk > debug_sig.txt
+          grep -v "WARNING: META-INF/" debug_sig.txt | sed -n '1,15p'
+          "$AAPT2" dump badging Armax-v1.0.1-debug.apk > debug_badging.txt
+          grep -E "package:|application-label:|application-icon-|minSdkVersion:|targetSdkVersion:|launchable-activity:" debug_badging.txt || true
 
-          echo "=== ASSET COUNT AUDIT INSIDE RELEASE APK ==="
-          echo "Kenney GLB count: $(unzip -l Armax-v1.0-release-signed.apk | grep -c 'assets/models/kenney_blasters/.*\.glb$')"
-          echo "All GLB/OBJ count: $(unzip -l Armax-v1.0-release-signed.apk | grep -cE 'assets/models/.*\.(glb|obj)$')"
-          echo "Audio SFX count: $(unzip -l Armax-v1.0-release-signed.apk | grep -c 'assets/audio/default_sfx/')"
-          ls -lh Armax-v1.0-release-signed.apk Armax-v1.0-debug-installable.apk
+          echo "=== ASSET & ICON PROOF GATE (unzip -l) ==="
+          python3 - Armax-v1.0.1-release.apk <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              infos = z.infolist()
+              kenney_glbs = [i for i in infos if i.filename.startswith("assets/models/kenney_blasters/") and i.filename.lower().endswith(".glb")]
+              guns_glbs = [i for i in infos if i.filename.startswith("assets/models/guns/") and i.filename.lower().endswith(".glb")]
+              sfx = [i for i in infos if i.filename.startswith("assets/audio/default_sfx/") and i.filename.lower().endswith((".ogg", ".wav", ".mp3"))]
+              mp_task = [i for i in infos if i.filename == "assets/models/pose_landmarker_lite.task"]
+              icons = [i for i in infos if "ic_launcher" in i.filename]
+              print(f"Kenney GLBs: {len(kenney_glbs)}, guns/ GLBs: {len(guns_glbs)}, SFX: {len(sfx)}, MP task: {len(mp_task)}, Icons: {len(icons)}")
+              assert len(kenney_glbs) >= 19
+              assert len(guns_glbs) >= 20
+              assert len(sfx) >= 100
+              assert len(mp_task) == 1
+              assert len(icons) > 0
+          PY
+          ls -lh Armax-v1.0.1-release.apk Armax-v1.0.1-debug.apk
 
       - name: Upload Signed Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Armax-v1.0-release-signed
-          path: Armax-v1.0-release-signed.apk
+          name: Armax-v1.0.1-release
+          path: Armax-v1.0.1-release.apk
           if-no-files-found: error
 
       - name: Upload Installable Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Armax-v1.0-debug-installable
-          path: Armax-v1.0-debug-installable.apk
+          name: Armax-v1.0.1-debug
+          path: Armax-v1.0.1-debug.apk
           if-no-files-found: error

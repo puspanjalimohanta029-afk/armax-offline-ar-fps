@@ -113,7 +113,7 @@ jobs:
       - name: Run unit tests, lintRelease, assembleDebug & assembleRelease
         run: ./gradlew test lintRelease assembleDebug assembleRelease --stacktrace
 
-      - name: Zipalign, CLI Sign (V1 + V2 + V3), Verify apksigner/aapt2 & SHA256SUMS.txt
+      - name: Verify Gradle-Signed Release & Debug APKs (V1+V2+V3, aapt2, Icon & unzip -l Asset Proof)
         run: |
           BUILD_TOOLS=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name "35.*" | sort -V | tail -n 1)
           ZIPALIGN="${BUILD_TOOLS}/zipalign"
@@ -122,58 +122,88 @@ jobs:
 
           RAW_REL=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           test -n "$RAW_REL"
-          DEBUG_APK_NAME="Armax-${VERSION_TAG}-debug-installable.apk"
-          SIGNED_APK_NAME="Armax-${VERSION_TAG}-release-signed.apk"
+          RELEASE_APK_NAME="Armax-${VERSION_TAG}-release.apk"
+          DEBUG_APK_NAME="Armax-${VERSION_TAG}-debug.apk"
+          cp "$RAW_REL" "$RELEASE_APK_NAME"
           cp app/build/outputs/apk/debug/app-debug.apk "$DEBUG_APK_NAME"
 
-          # Run zipalign STRICTLY BEFORE apksigner sign (V1 + V2 + V3 for Android 11 OPPO F11 & Android 15 iQOO Z10x)
-          "$ZIPALIGN" -p -f -v 4 "$RAW_REL" Armax-aligned-tmp.apk >/dev/null
-          "$APKSIGNER" sign \
-            --ks "$ARMAX_KEYSTORE_PATH" \
-            --ks-key-alias "$ARMAX_KEY_ALIAS" \
-            --ks-pass "env:ARMAX_STORE_PASSWORD" \
-            --key-pass "env:ARMAX_KEY_PASSWORD" \
-            --v1-signing-enabled true \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            --out "$SIGNED_APK_NAME" \
-            Armax-aligned-tmp.apk
-          rm -f Armax-aligned-tmp.apk
-          cp "$SIGNED_APK_NAME" "$APK_NAME"
-
-          echo "=== APKSIGNER VERIFY (V1 + V2 + V3 MANDATORY) ==="
-          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 "$SIGNED_APK_NAME" | tee release_sig.txt
+          echo "=== 1. APKSIGNER VERIFY RELEASE (Gradle-signed V1 + V2 + V3) ==="
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 "$RELEASE_APK_NAME" > release_sig.txt
+          grep -v "WARNING: META-INF/" release_sig.txt
           grep -q "Verified using v1 scheme (JAR signing): true" release_sig.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" release_sig.txt
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" release_sig.txt
 
-          echo "=== ZIPALIGN CHECK ==="
-          "$ZIPALIGN" -c -p 4 "$SIGNED_APK_NAME"
+          echo "=== 2. ZIPALIGN CHECK (4-byte + page aligned) ==="
+          "$ZIPALIGN" -c -p 4 "$RELEASE_APK_NAME"
 
-          echo "=== AAPT2 DUMP BADGING ==="
-          "$AAPT2" dump badging "$SIGNED_APK_NAME" > release_badging.txt
+          echo "=== 3. AAPT2 DUMP BADGING RELEASE (Label, Icon, SDK 30-35, Launchable Activity) ==="
+          "$AAPT2" dump badging "$RELEASE_APK_NAME" > release_badging.txt
           head -n 20 release_badging.txt
-          grep -E "minSdkVersion:|targetSdkVersion:|launchable-activity:|uses-feature|native-code:" release_badging.txt || true
+          grep -E "application-icon-|application-label:|minSdkVersion:|targetSdkVersion:|launchable-activity:|uses-feature|native-code:" release_badging.txt || true
+          grep -q "application-label:'Armax'" release_badging.txt
+          grep -q "application-icon-" release_badging.txt
           grep -qE "(minSdkVersion|sdkVersion):'30'" release_badging.txt
           grep -q "targetSdkVersion:'35'" release_badging.txt
           grep -q "launchable-activity:" release_badging.txt
 
-          echo "=== DEBUG APK CHECK ==="
+          echo "=== 4. DEBUG APK CHECK ==="
           "$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK_NAME" > debug_sig.txt
-          head -n 15 debug_sig.txt
+          grep -v "WARNING: META-INF/" debug_sig.txt | sed -n '1,15p'
           "$AAPT2" dump badging "$DEBUG_APK_NAME" > debug_badging.txt
-          head -n 15 debug_badging.txt
-          grep -E "minSdkVersion:|targetSdkVersion:|launchable-activity:" debug_badging.txt || true
+          grep -E "package:|application-label:|application-icon-|minSdkVersion:|targetSdkVersion:|launchable-activity:" debug_badging.txt || true
+          grep -q "application-label:'Armax'" debug_badging.txt
+          grep -q "application-icon-" debug_badging.txt
 
-          echo "=== BUNDLED ASSET VERIFICATION ==="
-          echo "Kenney GLB count: $(unzip -l "$SIGNED_APK_NAME" | grep -c 'assets/models/kenney_blasters/.*\.glb$')"
-          echo "Audio SFX count: $(unzip -l "$SIGNED_APK_NAME" | grep -c 'assets/audio/default_sfx/')"
+          echo "=== 5. HARD APK ASSET & ICON PROOF GATE (unzip -l) ==="
+          python3 - "$RELEASE_APK_NAME" <<'PY'
+          import sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as z:
+              infos = z.infolist()
+              kenney_glbs = [i for i in infos if i.filename.startswith("assets/models/kenney_blasters/") and i.filename.lower().endswith(".glb")]
+              guns_glbs = [i for i in infos if i.filename.startswith("assets/models/guns/") and i.filename.lower().endswith(".glb")]
+              realistic_glbs = [i for i in infos if i.filename.startswith("assets/models/realistic_guns/") and i.filename.lower().endswith(".glb")]
+              sfx = [i for i in infos if i.filename.startswith("assets/audio/default_sfx/") and i.filename.lower().endswith((".ogg", ".wav", ".mp3"))]
+              mp_task = [i for i in infos if i.filename == "assets/models/pose_landmarker_lite.task"]
+              icons = [i for i in infos if "ic_launcher" in i.filename]
+              assets_all = [i for i in infos if i.filename.startswith("assets/")]
 
-          sha256sum "$SIGNED_APK_NAME" "$DEBUG_APK_NAME" > SHA256SUMS.txt
+              buckets = {}
+              for i in assets_all:
+                  parts = i.filename.split("/")
+                  key = "/".join(parts[:3]) if len(parts) >= 3 else "/".join(parts[:2])
+                  buckets[key] = buckets.get(key, [0, 0])
+                  buckets[key][0] += 1
+                  buckets[key][1] += i.file_size
+
+              print(f"APK: {apk}")
+              print(f"Total assets/ entries: {len(assets_all)} ({sum(i.file_size for i in assets_all)/1024/1024:.2f} MB uncompressed)")
+              for k in sorted(buckets):
+                  cnt, sz = buckets[k]
+                  print(f"  {k}: {cnt} files ({sz/1024/1024:.2f} MB)")
+              print(f"Kenney GLBs (assets/models/kenney_blasters/): {len(kenney_glbs)}")
+              print(f"Guns GLBs (assets/models/guns/): {len(guns_glbs)}")
+              print(f"Realistic Guns GLBs (assets/models/realistic_guns/): {len(realistic_glbs)}")
+              print(f"Audio SFX/BGM (assets/audio/default_sfx/): {len(sfx)}")
+              print(f"MediaPipe task: {len(mp_task)} ({sum(i.file_size for i in mp_task)/1024/1024:.2f} MB)")
+              print(f"Launcher icon resources: {len(icons)}")
+              for i in sorted(icons, key=lambda x: x.filename):
+                  print(f"  {i.filename} ({i.file_size} bytes)")
+
+              assert len(kenney_glbs) >= 19, f"Expected >= 19 Kenney GLBs, got {len(kenney_glbs)}"
+              assert len(guns_glbs) >= 20, f"Expected >= 20 guns/ GLBs, got {len(guns_glbs)}"
+              assert len(sfx) >= 100, f"Expected >= 100 SFX files, got {len(sfx)}"
+              assert len(mp_task) == 1, "Missing pose_landmarker_lite.task"
+              assert any("ic_launcher.png" in i.filename or "ic_launcher.xml" in i.filename for i in icons), "Missing ic_launcher icon!"
+              print("ALL HARD APK ASSET & ICON PROOF CHECKS PASSED!")
+          PY
+
+          sha256sum "$RELEASE_APK_NAME" "$DEBUG_APK_NAME" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          echo "SIGNED_APK_NAME=${SIGNED_APK_NAME}" >> "$GITHUB_ENV"
+          echo "RELEASE_APK_NAME=${RELEASE_APK_NAME}" >> "$GITHUB_ENV"
           echo "DEBUG_APK_NAME=${DEBUG_APK_NAME}" >> "$GITHUB_ENV"
-          ls -lh "$SIGNED_APK_NAME" "$DEBUG_APK_NAME"
+          ls -lh "$RELEASE_APK_NAME" "$DEBUG_APK_NAME"
 
       - name: Write release notes
         run: |
@@ -182,33 +212,39 @@ jobs:
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Guaranteed-Installable Universal Signed Release** — verified with **V1 + V2 + V3 APK signatures**, `zipalign -p 4`, `aapt2 dump badging` (`minSdk=30`, `targetSdk=35`), and **16 KB page alignment** for both **Android 11+ (OPPO F11, no ARCore)** and **Android 15 (iQOO Z10x)**.
+          **Custom Armax Launcher Icon + Verified Signing + Full Asset Bundle** — verified with **V1 + V2 + V3 APK signatures**, `zipalign -c -p 4`, `aapt2 dump badging` (`application-label:'Armax'`, `application-icon-*`, `minSdk=30`, `targetSdk=35`), `unzip -l` asset proof gate, and **16 KB page alignment** for **Android 11+ (OPPO F11, no ARCore)** through **Android 15 (iQOO Z10x)**.
 
           ---
 
           ## Downloads
-          - **`Armax-__TAG__-release-signed.apk`** — Primary R8-minified, V1+V2+V3 signed universal release APK (`arm64-v8a` + `armeabi-v7a`).
-          - **`Armax-__TAG__-debug-installable.apk`** — Guaranteed backup debug build for instant side-by-side testing.
+          - **`Armax-__TAG__-release.apk`** — Primary Gradle-signed (V1+V2+V3) universal release APK (`arm64-v8a` + `armeabi-v7a`, `isShrinkResources = false`).
+          - **`Armax-__TAG__-debug.apk`** — Backup debug build (`.debug` package ID for side-by-side testing).
           - **`SHA256SUMS.txt`** — SHA-256 verification checksums.
 
           ---
 
+          ## What's Fixed in __TAG__
+          - **Custom Armax App Logo:** Added full adaptive icon (`mipmap-anydpi-v26/ic_launcher{,_round}.xml` + seamless `#101318` gunmetal background) and PNG fallbacks across `mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, and `xxxhdpi` wired via `android:icon` and `android:roundIcon`.
+          - **Resource Protection:** Set `isShrinkResources = false` in release builds so icons, models, and SFX are never stripped.
+          - **Bundled Asset Proof:** Includes all **19** Kenney Blaster Kit `.glb` models (`blasterA.glb`–`blasterN.glb`, `clipA.glb`, `foamBulletA/B.glb`, `targetA/B.glb`), **35** real `.glb` guns in `assets/models/guns/` (plus `realistic_guns/` with Quaternius/Flat Guns/Low Poly packs), **121** curated SFX/BGM audio clips in `assets/audio/default_sfx/`, and bundled offline `pose_landmarker_lite.task`.
+
+          ---
+
           ## Key Features
-          - **Kenney Blaster Kit Hero Backbone:** 19 real Kenney `.glb` models (`blasterA.glb`–`blasterN.glb`, `clipA.glb`, `foamBulletA/B.glb`, `targetA/B.glb`) + 3-point studio lighting (`Warm Key + Cyan/Amber Rim + Soft Ambient`) + first-person recoil kickback, idle sway, muzzle flash & reload tilt animations.
-          - **Markerless MediaPipe Body Hit Detection:** Offline bundled `pose_landmarker_lite.task` with Headshot (`2.25x`), Torso (`1.0x`), Limbs (`0.75x`) hitboxes, `0.6s` hit-stun frames, and adaptive **15/30 FPS OPPO F11 Thermal Saver**.
-          - **TDM Friendly-Fire Color Blocker:** HSV 5×5 torso sampling blocks teammate hits (`"FRIENDLY FIRE BLOCKED"`) + **15-Second Pre-Match Sensor Calibration Wizard**.
-          - **32+ Weapons & 3 PBR Skins Each (96+ Variants):** Kenney Blasters + Quaternius/Ultimate/Flat Guns realistic `.glb` packs with `Kenney Clean Tactical`, `Cyber Phonk Neon`, and `Promyth Gold/Mythic` finishes.
-          - **BGMI-Style Holographic Scopes & Custom HUD Editor:** `1x`–`8x` hybrid hardware+crop zoom with gyro-driven parallax reticles, sniper sway + Hold Breath, plus a full drag-and-drop **HUD Layout Editor** (14 controls, 3 profiles).
-          - **Offline Hotspot LAN & QR Pairing:** Authoritative Host TCP Server (`Port 7474`) + UDP Stream (`Port 7475`, 15–20 Hz), instant CameraX QR pairing, Manual IP fallback, **Quick-Chat Radial Wheel**, and optional **UDP PTT Squad Voice Radio** (`Port 7476`).
-          - **Optional ARCore, GPS Radar, Modes & Economy:** FFA, TDM, Battle Royale (shrinking zone + loot/airdrop), Solo/Co-op Drones & Boss, Zombie Survival, Medkit/Energy/DBNO/Revive/Recall, optional printable Tactical QR Stations, 10s Auto-Highlight `.mp4` Clip Recorder, custom `.glb`/audio/fonts, and Coins/Diamonds/Tokens + 50-Tier Armax Pass.
+          - **Kenney Blaster Kit Hero Backbone:** Starter blaster, rotatable Lobby showcase with 3-point studio lighting, animated first-person recoil/reload rig, and 3 PBR finishes (`Kenney Clean Tactical`, `Cyber Phonk Neon`, `Promyth Gold/Mythic`).
+          - **Markerless MediaPipe Body Hit Detection:** Offline `pose_landmarker_lite.task`, Headshot/Torso/Limbs hitboxes, `0.6s` hit-stun frames, and adaptive **15/30 FPS OPPO F11 Thermal Saver**.
+          - **TDM Friendly-Fire Color Blocker & 15s Calibration Wizard:** HSV 5×5 torso sampling blocks teammate hits.
+          - **BGMI-Style Holographic Scopes & Custom HUD Editor:** `1x`–`8x` hybrid zoom, gyro parallax reticles, sniper sway + Hold Breath, drag-and-drop 14-control HUD editor (3 profiles).
+          - **Offline Hotspot LAN & QR Pairing:** TCP `7474` + UDP `7475` + PTT Radio `7476`, CameraX QR pairing, Quick-Chat wheel, optional ARCore & GPS Radar.
+          - **Modes & Economy:** FFA, TDM, Battle Royale, Solo/Co-op Drones & Boss, Zombie Survival, Medkit/Energy/DBNO/Revive/Recall, QR Tactical Stations, 10s Highlight Clip Recorder, custom `.glb`/audio/fonts, Coins/Diamonds/Tokens & 50-Tier Armax Pass.
 
           ---
 
           ## Credits & CC0 Attributions
           - **Creator:** **Armax — Made by promyth 74**
           - **3D Models:** Kenney Blaster Kit (CC0 1.0), Quaternius Ultimate Gun Pack (CC0), Ultimate Guns Pack GLB, Flat Guns East, Low Poly Weapons Pack.
-          - **Audio:** Snake's Authentic Gun Sounds (121 curated clips), LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0).
-          - **Open-Source Tech:** Google MediaPipe Pose Landmarker Lite, Android CameraX, Google ARCore, Filament reference, ZXing, Jetpack Compose, Room & DataStore.
+          - **Audio:** Snake's Authentic Gun Sounds, LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0), FREE FPS SFX Pack, Free Dynamic Loops.
+          - **Open-Source Tech:** Google MediaPipe, Android CameraX, Google ARCore, ZXing, Jetpack Compose, Room & DataStore.
           EOF
           sed -i "s/__TAG__/${VERSION_TAG}/g" RELEASE_NOTES.md
 
@@ -221,6 +257,6 @@ jobs:
           draft: false
           prerelease: false
           files: |
-            ${{ env.SIGNED_APK_NAME }}
+            ${{ env.RELEASE_APK_NAME }}
             ${{ env.DEBUG_APK_NAME }}
             SHA256SUMS.txt
