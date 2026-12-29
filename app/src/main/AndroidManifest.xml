@@ -8,9 +8,27 @@
     <uses-feature
         android:name="android.hardware.camera.autofocus"
         android:required="false" />
-    <!-- Optional ARCore: app runs smoothly WITHOUT ARCore by default -->
+    <!-- Optional hardware features: MUST be required="false" so OPPO F11 & all Android 11-15 devices install cleanly -->
     <uses-feature
         android:name="android.hardware.camera.ar"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.wifi"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.sensor.gyroscope"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.sensor.compass"
         android:required="false" />
 
     <!-- Strictly offline: INTERNET is used exclusively for local LAN UDP/TCP sockets -->
@@ -28,6 +46,7 @@
 
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="false"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Armax"

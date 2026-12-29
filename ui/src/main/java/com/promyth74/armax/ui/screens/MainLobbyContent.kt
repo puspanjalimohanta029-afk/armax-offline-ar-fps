@@ -60,6 +60,8 @@ fun MainLobbyContent(
     onSelectSquadMode: (SquadSizeMode) -> Unit,
     equippedWeapon: WeaponModelAsset,
     skinTint: Color?,
+    pbrSkin: com.promyth74.armax.render.KenneyPbrSkinPreset = com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
+    onSelectPbrSkin: (com.promyth74.armax.render.KenneyPbrSkinPreset) -> Unit = {},
     wallet: WalletState,
     challenges: List<DailyChallenge>,
     onClaimChallenge: (String) -> Unit,
@@ -378,14 +380,46 @@ fun MainLobbyContent(
                     )
                 }
 
-                // Interactive rotatable 3D weapon showcase
+                // Interactive rotatable 3D Kenney Blaster showcase with 3-point studio lighting
                 BlasterShowcaseStage(
                     weapon = equippedWeapon,
                     skinTint = skinTint,
+                    pbrSkin = pbrSkin,
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
                 )
+
+                // 3-Skin PBR Finish Switcher (Kenney Clean Tactical / Cyber Phonk Neon / Promyth Gold/Mythic)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    com.promyth74.armax.render.KenneyPbrSkinPreset.entries.forEach { skin ->
+                        val active = skin == pbrSkin
+                        val accent = Color(skin.rimHex)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (active) accent.copy(alpha = 0.24f) else palette.background.copy(alpha = 0.72f))
+                                .border(1.dp, if (active) accent else palette.hairline, RoundedCornerShape(3.dp))
+                                .clickable { onSelectPbrSkin(skin) }
+                                .padding(vertical = 3.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = skin.shortLabel,
+                                color = if (active) Color.White else palette.textSecondary,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.6.sp,
+                            )
+                        }
+                    }
+                }
 
                 // Equipped blaster info bar + quick Customize shortcut
                 Row(

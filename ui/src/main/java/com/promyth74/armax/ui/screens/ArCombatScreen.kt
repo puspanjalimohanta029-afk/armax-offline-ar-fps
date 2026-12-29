@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -168,6 +169,7 @@ fun ArCombatScreen(
     settings: ArmaxSettings,
     onExitToLobby: () -> Unit,
     squadMode: SquadSizeMode = SquadSizeMode.SQUAD,
+    pbrSkin: com.promyth74.armax.render.KenneyPbrSkinPreset = com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
     onRecordMatchOutcome: (suspend (MatchSummaryStats) -> MatchRewardSummary)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -753,7 +755,7 @@ fun ArCombatScreen(
 
                 activeBeams += ActiveBeam(
                     id = now,
-                    color = palette.primaryAccent,
+                    color = Color(pbrSkin.beamColorHex),
                     endX = 0.50f,
                     endY = 0.50f,
                     createdMs = now,
@@ -1155,6 +1157,57 @@ fun ArCombatScreen(
                     }
                 }
             }
+        }
+
+        // 2.5 FIRST-PERSON ANIMATED KENNEY BLASTER RIG (idle sway, punchy recoil kick, reload tilt & PBR skin sheen)
+        val fpPreviewPath = equippedWeapon.previewAssetPath ?: com.promyth74.armax.render.KenneyAssetPaths.DEFAULT_HERO_BLASTER_PNG
+        val fpWeaponBitmap = remember(fpPreviewPath) {
+            com.promyth74.armax.ui.theme.CustomAssetsManager.loadAssetBitmap(context, fpPreviewPath)
+        }
+        val fpBreathTransition = rememberInfiniteTransition(label = "fp_weapon_sway")
+        val fpBreathPhase by fpBreathTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(tween(3100, easing = LinearEasing), RepeatMode.Restart),
+            label = "fp_breath",
+        )
+        val fpReloadTilt by animateFloatAsState(
+            targetValue = if (isReloading) -28f else 0f,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+            label = "fp_reload_tilt",
+        )
+        val fpRecoilKick by animateFloatAsState(
+            targetValue = if (muzzleFlashAlpha > 0.25f) 1f else 0f,
+            animationSpec = tween(75, easing = FastOutSlowInEasing),
+            label = "fp_recoil_kick",
+        )
+
+        if (!isAds && !matchEnded && fpWeaponBitmap != null) {
+            androidx.compose.foundation.Image(
+                bitmap = androidx.compose.ui.graphics.asImageBitmap(fpWeaponBitmap),
+                contentDescription = equippedWeapon.displayName,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                colorFilter = if (pbrSkin.tintAlpha > 0f) {
+                    androidx.compose.ui.graphics.ColorFilter.tint(
+                        Color(pbrSkin.tintHex).copy(alpha = pbrSkin.tintAlpha),
+                        blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+                    )
+                } else null,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 90.dp, bottom = 0.dp)
+                    .width(230.dp)
+                    .height(145.dp)
+                    .graphicsLayer {
+                        val swayBobX = sin(fpBreathPhase) * 6f
+                        val swayBobY = cos(fpBreathPhase * 2f) * 4f
+                        translationX = swayBobX + fpRecoilKick * 18f
+                        translationY = swayBobY + fpRecoilKick * 12f + (if (isReloading) 26f else 0f)
+                        rotationZ = -8f + fpReloadTilt - fpRecoilKick * 9f
+                        scaleX = -1f // Aim toward center reticle
+                        alpha = 0.96f
+                    },
+            )
         }
 
         // 3. FLOATING 2.5D DAMAGE NUMBERS

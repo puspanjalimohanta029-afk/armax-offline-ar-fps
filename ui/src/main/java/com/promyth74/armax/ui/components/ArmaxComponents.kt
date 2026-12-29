@@ -168,27 +168,31 @@ fun RarityBadge(rarity: SkinRarity, modifier: Modifier = Modifier) {
 fun BlasterShowcaseStage(
     weapon: WeaponModelAsset,
     skinTint: Color? = null,
+    pbrSkin: com.promyth74.armax.render.KenneyPbrSkinPreset = com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
     badgeText: String = "DRAG TO ROTATE 3D",
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val palette = LocalArmaxPalette.current
-    val bitmap = remember(weapon.previewAssetPath) {
-        CustomAssetsManager.loadAssetBitmap(context, weapon.previewAssetPath)
+    val previewPath = weapon.previewAssetPath ?: com.promyth74.armax.render.KenneyAssetPaths.DEFAULT_HERO_BLASTER_PNG
+    val bitmap = remember(previewPath) {
+        CustomAssetsManager.loadAssetBitmap(context, previewPath)
     }
 
     var yawDeg by remember(weapon.id) { mutableFloatStateOf(-14f) }
-    var pitchDeg by remember(weapon.id) { mutableFloatStateOf(6f) }
+    var pitchDeg by remember(weapon.id) { mutableFloatStateOf(5f) }
 
     val pulseTransition = rememberInfiniteTransition(label = "showcase_pulse")
     val haloPhase by pulseTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
         label = "halo_phase",
     )
 
-    val rarityTint = skinTint ?: Color(weapon.rarity.tintHex)
+    val rarityTint = skinTint ?: Color(pbrSkin.rimHex)
+    val warmKey = Color(0xFFFFF4E0)
+    val amberRim = Color(0xFFFFD426)
 
     Box(
         modifier = modifier
@@ -201,58 +205,102 @@ fun BlasterShowcaseStage(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // Holographic turntable & curved halo inspired by IMG_a51d194c
+        // 3-Point Studio Lighting (Warm Key + Cyan/Amber Rim + Soft Ambient IBL) & Holographic Turntable
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
-            val cy = size.height * 0.52f
-            val r = minOf(size.width, size.height) * 0.40f
+            val cy = size.height * 0.50f
+            val r = minOf(size.width, size.height) * 0.42f
 
-            // Ambient radial glow behind weapon
+            // 1. Warm-white directional KEY light wash (top-left)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(warmKey.copy(alpha = 0.16f + haloPhase * 0.04f), Color.Transparent),
+                    center = Offset(cx - r * 0.55f, cy - r * 0.45f),
+                    radius = r * 1.35f,
+                ),
+                center = Offset(cx - r * 0.55f, cy - r * 0.45f),
+                radius = r * 1.35f,
+            )
+
+            // 2. Cool Cyan / PBR Rim highlight (bottom-right)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        rarityTint.copy(alpha = 0.24f + haloPhase * 0.08f),
-                        palette.primaryAccent.copy(alpha = 0.06f),
+                        rarityTint.copy(alpha = 0.26f + pbrSkin.emissiveBoost * 0.16f),
+                        amberRim.copy(alpha = 0.06f),
                         Color.Transparent,
                     ),
-                    center = Offset(cx, cy),
-                    radius = r * 1.45f,
+                    center = Offset(cx + r * 0.20f, cy + r * 0.10f),
+                    radius = r * 1.48f,
                 ),
-                center = Offset(cx, cy),
-                radius = r * 1.45f,
+                center = Offset(cx + r * 0.20f, cy + r * 0.10f),
+                radius = r * 1.48f,
             )
 
             // Curved neon halo arc
             drawArc(
-                color = Color.White.copy(alpha = 0.22f + haloPhase * 0.14f),
+                color = rarityTint.copy(alpha = 0.34f + haloPhase * 0.18f),
                 startAngle = 195f,
                 sweepAngle = 150f,
                 useCenter = false,
-                topLeft = Offset(cx - r * 0.95f, cy - r * 0.92f),
-                size = androidx.compose.ui.geometry.Size(r * 1.9f, r * 1.9f),
-                style = Stroke(width = 2.5f),
+                topLeft = Offset(cx - r * 0.96f, cy - r * 0.92f),
+                size = androidx.compose.ui.geometry.Size(r * 1.92f, r * 1.92f),
+                style = Stroke(width = 2.6f),
+            )
+
+            // Soft contact shadow under floating blaster
+            val baseY = size.height * 0.72f
+            drawOval(
+                color = Color.Black.copy(alpha = 0.52f),
+                topLeft = Offset(cx - r * 0.62f, baseY - r * 0.06f),
+                size = androidx.compose.ui.geometry.Size(r * 1.24f, r * 0.14f),
             )
 
             // Turntable ellipse
-            val baseY = size.height * 0.72f
             drawOval(
-                color = palette.primaryAccent.copy(alpha = 0.35f),
+                color = rarityTint.copy(alpha = 0.45f),
                 topLeft = Offset(cx - r * 0.95f, baseY - r * 0.16f),
                 size = androidx.compose.ui.geometry.Size(r * 1.9f, r * 0.32f),
                 style = Stroke(width = 2f),
             )
             drawOval(
-                color = palette.hairline.copy(alpha = 0.65f),
+                color = amberRim.copy(alpha = 0.38f),
                 topLeft = Offset(cx - r * 0.72f, baseY - r * 0.11f),
                 size = androidx.compose.ui.geometry.Size(r * 1.44f, r * 0.22f),
                 style = Stroke(width = 1.2f),
             )
 
-            // Subtle rotating compass ticks around ring
+            // Rotating studio marker dot
             val tickAngle = Math.toRadians(yawDeg.toDouble())
             val tx = cx + (cos(tickAngle) * r * 0.95f).toFloat()
             val ty = baseY + (sin(tickAngle) * r * 0.16f).toFloat()
-            drawCircle(color = rarityTint, radius = 4.5f, center = Offset(tx, ty))
+            drawCircle(color = amberRim, radius = 4.5f, center = Offset(tx, ty))
+        }
+
+        // Top asset provenance pill proving real Kenney/Drive .glb asset is bound
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 2.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.Black.copy(alpha = 0.68f))
+                .border(1.dp, rarityTint.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "GLB: ${weapon.modelAssetPath.substringAfterLast('/')}",
+                color = rarityTint,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Text(
+                text = "· ${pbrSkin.shortLabel}",
+                color = amberRim,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.Black,
+            )
         }
 
         // Rotatable weapon silhouette or procedural tactical wireframe

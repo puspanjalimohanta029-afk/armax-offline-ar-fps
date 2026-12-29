@@ -155,11 +155,13 @@ fun ArmaxLobbyRoot(
         }
     }
 
+    var activePbrSkin by remember { mutableStateOf(com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL) }
     val weaponsCatalog = remember { com.promyth74.armax.core.WeaponsCatalogLoader.loadFromAssets(context) }
     val equippedWeapon = remember(wallet.equippedBlasterId, weaponsCatalog) {
-        weaponsCatalog.weapons.firstOrNull { it.id == wallet.equippedBlasterId }?.toWeaponModelAsset()
-            ?: ArmaxAssetCatalog.allWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
-            ?: ArmaxAssetCatalog.kenneyBlasters.last()
+        ArmaxAssetCatalog.kenneyBlasters.firstOrNull { it.id == wallet.equippedBlasterId }
+            ?: weaponsCatalog.weapons.firstOrNull { it.id == wallet.equippedBlasterId }?.toWeaponModelAsset()
+            ?: ArmaxAssetCatalog.kenneyBlasters.firstOrNull { it.id == "kb_b" }
+            ?: ArmaxAssetCatalog.kenneyBlasters.first()
     }
 
     ArmaxTheme(themeConfig = settings.theme) {
@@ -185,6 +187,7 @@ fun ArmaxLobbyRoot(
                         squadMode = squadMode,
                         equippedWeapon = equippedWeapon,
                         settings = settings,
+                        pbrSkin = activePbrSkin,
                         onRecordMatchOutcome = { stats ->
                             val reward = economyRepo.recordMatchOutcome(
                                 com.promyth74.armax.economy.MatchOutcomeReport(
@@ -300,6 +303,8 @@ fun ArmaxLobbyRoot(
                                     onSelectSquadMode = { squadMode = it },
                                     equippedWeapon = equippedWeapon,
                                     skinTint = null,
+                                    pbrSkin = activePbrSkin,
+                                    onSelectPbrSkin = { activePbrSkin = it },
                                     wallet = wallet,
                                     challenges = challenges,
                                     onClaimChallenge = { id ->

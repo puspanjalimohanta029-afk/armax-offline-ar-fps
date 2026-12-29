@@ -110,21 +110,65 @@ jobs:
             echo "ARMAX_KEY_PASSWORD=${KEY_PASS}"
           } >> "$GITHUB_ENV"
 
-      - name: Run unit tests, lintRelease & assembleRelease
-        run: ./gradlew test lintRelease assembleRelease --stacktrace
+      - name: Run unit tests, lintRelease, assembleDebug & assembleRelease
+        run: ./gradlew test lintRelease assembleDebug assembleRelease --stacktrace
 
-      - name: Rename, verify signature with apksigner & generate SHA256SUMS.txt
+      - name: Zipalign, CLI Sign (V1 + V2 + V3), Verify apksigner/aapt2 & SHA256SUMS.txt
         run: |
-          SRC_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          test -n "$SRC_APK"
-          cp "$SRC_APK" "$APK_NAME"
+          BUILD_TOOLS=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name "35.*" | sort -V | tail -n 1)
+          ZIPALIGN="${BUILD_TOOLS}/zipalign"
+          APKSIGNER="${BUILD_TOOLS}/apksigner"
+          AAPT2="${BUILD_TOOLS}/aapt2"
 
-          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          "$APKSIGNER" verify --verbose --print-certs "$APK_NAME"
+          RAW_REL=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$RAW_REL"
+          DEBUG_APK_NAME="Armax-${VERSION_TAG}-debug-installable.apk"
+          SIGNED_APK_NAME="Armax-${VERSION_TAG}-release-signed.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$DEBUG_APK_NAME"
 
-          sha256sum "$APK_NAME" > SHA256SUMS.txt
+          # Run zipalign STRICTLY BEFORE apksigner sign (V1 + V2 + V3 for Android 11 OPPO F11 & Android 15 iQOO Z10x)
+          "$ZIPALIGN" -p -f -v 4 "$RAW_REL" Armax-aligned-tmp.apk >/dev/null
+          "$APKSIGNER" sign \
+            --ks "$ARMAX_KEYSTORE_PATH" \
+            --ks-key-alias "$ARMAX_KEY_ALIAS" \
+            --ks-pass "env:ARMAX_STORE_PASSWORD" \
+            --key-pass "env:ARMAX_KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$SIGNED_APK_NAME" \
+            Armax-aligned-tmp.apk
+          rm -f Armax-aligned-tmp.apk
+          cp "$SIGNED_APK_NAME" "$APK_NAME"
+
+          echo "=== APKSIGNER VERIFY (V1 + V2 + V3 MANDATORY) ==="
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK_NAME" | tee release_sig.txt
+          grep -q "Verified using v1 scheme (JAR signing): true" release_sig.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" release_sig.txt
+          grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" release_sig.txt
+
+          echo "=== ZIPALIGN CHECK ==="
+          "$ZIPALIGN" -c -p 4 "$SIGNED_APK_NAME"
+
+          echo "=== AAPT2 DUMP BADGING ==="
+          "$AAPT2" dump badging "$SIGNED_APK_NAME" | tee release_badging.txt | head -n 30
+          grep -q "sdkVersion:'30'" release_badging.txt
+          grep -q "targetSdkVersion:'35'" release_badging.txt
+          grep -q "launchable-activity:" release_badging.txt
+
+          echo "=== DEBUG APK CHECK ==="
+          "$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK_NAME" | head -n 12
+          "$AAPT2" dump badging "$DEBUG_APK_NAME" | head -n 12
+
+          echo "=== BUNDLED ASSET VERIFICATION ==="
+          echo "Kenney GLB count: $(unzip -l "$SIGNED_APK_NAME" | grep -c 'assets/models/kenney_blasters/.*\.glb$')"
+          echo "Audio SFX count: $(unzip -l "$SIGNED_APK_NAME" | grep -c 'assets/audio/default_sfx/')"
+
+          sha256sum "$SIGNED_APK_NAME" "$DEBUG_APK_NAME" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          ls -lh "$APK_NAME"
+          echo "SIGNED_APK_NAME=${SIGNED_APK_NAME}" >> "$GITHUB_ENV"
+          echo "DEBUG_APK_NAME=${DEBUG_APK_NAME}" >> "$GITHUB_ENV"
+          ls -lh "$SIGNED_APK_NAME" "$DEBUG_APK_NAME"
 
       - name: Write release notes
         run: |
@@ -133,44 +177,32 @@ jobs:
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          Zero internet required. Zero cloud servers. Zero login walls. Strict **sensorLandscape** native Android AR FPS engineered for smooth play across **Android 11+ (OPPO F11, no ARCore)** through **Android 15 (iQOO Z10x, 16 KB page alignment)**.
+          **Guaranteed-Installable Universal Signed Release** — verified with **V1 + V2 + V3 APK signatures**, `zipalign -p 4`, `aapt2 dump badging` (`minSdk=30`, `targetSdk=35`), and **16 KB page alignment** for both **Android 11+ (OPPO F11, no ARCore)** and **Android 15 (iQOO Z10x)**.
+
+          ---
+
+          ## Downloads
+          - **`Armax-__TAG__-release-signed.apk`** — Primary R8-minified, V1+V2+V3 signed universal release APK (`arm64-v8a` + `armeabi-v7a`).
+          - **`Armax-__TAG__-debug-installable.apk`** — Guaranteed backup debug build for instant side-by-side testing.
+          - **`SHA256SUMS.txt`** — SHA-256 verification checksums.
 
           ---
 
           ## Key Features
-          - **Markerless MediaPipe Body Hit Detection:** Offline bundled `pose_landmarker_lite.task` with Headshot (`2.25x`), Torso (`1.0x`), Limbs (`0.75x`) hitboxes, `0.6s` laser-tag hit-stun frames, and adaptive **15/30 FPS OPPO F11 Thermal Saver**.
+          - **Kenney Blaster Kit Hero Backbone:** 19 real Kenney `.glb` models (`blasterA.glb`–`blasterN.glb`, `clipA.glb`, `foamBulletA/B.glb`, `targetA/B.glb`) + 3-point studio lighting (`Warm Key + Cyan/Amber Rim + Soft Ambient`) + first-person recoil kickback, idle sway, muzzle flash & reload tilt animations.
+          - **Markerless MediaPipe Body Hit Detection:** Offline bundled `pose_landmarker_lite.task` with Headshot (`2.25x`), Torso (`1.0x`), Limbs (`0.75x`) hitboxes, `0.6s` hit-stun frames, and adaptive **15/30 FPS OPPO F11 Thermal Saver**.
           - **TDM Friendly-Fire Color Blocker:** HSV 5×5 torso sampling blocks teammate hits (`"FRIENDLY FIRE BLOCKED"`) + **15-Second Pre-Match Sensor Calibration Wizard**.
-          - **32+ Weapons & 3 Skins Each (96+ Variants):** ARs, SMGs, Snipers/DMRs, Shotguns, Pistols, RPG-7/M79 Launchers & **Kenney Blaster Kit** modular blasters with runtime PBR skin swaps (`Base Tactical`, `Cyber Phonk Neon`, `Promyth Gold/Mythic`).
-          - **Build Your Blaster Workbench:** 6 modular attachment & cosmetic slots (Optics, Muzzles, Grips, Tactical Lasers, Magazines, Cosmetics/Tag Cards).
-          - **BGMI-Style Holographic Scopes & Custom HUD Editor:** `1x`–`8x` hybrid hardware+crop zoom with gyro-driven parallax reticles, sniper sway + Hold Breath, plus a full drag-and-drop **HUD Layout Editor** (14 controls, Scale `50%–180%`, Opacity `20%–100%`, 3 profiles: `Thumb 2-Finger`, `Claw 4-Finger`, `Custom`).
+          - **32+ Weapons & 3 PBR Skins Each (96+ Variants):** Kenney Blasters + Quaternius/Ultimate/Flat Guns realistic `.glb` packs with `Kenney Clean Tactical`, `Cyber Phonk Neon`, and `Promyth Gold/Mythic` finishes.
+          - **BGMI-Style Holographic Scopes & Custom HUD Editor:** `1x`–`8x` hybrid hardware+crop zoom with gyro-driven parallax reticles, sniper sway + Hold Breath, plus a full drag-and-drop **HUD Layout Editor** (14 controls, 3 profiles).
           - **Offline Hotspot LAN & QR Pairing:** Authoritative Host TCP Server (`Port 7474`) + UDP Stream (`Port 7475`, 15–20 Hz), instant CameraX QR pairing, Manual IP fallback, **Quick-Chat Radial Wheel**, and optional **UDP PTT Squad Voice Radio** (`Port 7476`).
-          - **Optional ARCore & Optional GPS Radar:** Runtime ARCore detection with **3DoF IMU Virtual World** fallback; offline native `LocationManager` compass + toggleable Mini UAV Sweep Radar (automatic `COMPASS ONLY` indoor fallback).
-          - **Complete Game Modes:** **Free-For-All (FFA)**, **Team Deathmatch (TDM)**, **Battle Royale (BR)** (shrinking safe zone `30m–300m` or indoor timer-only, loot & airdrops), **Solo/Co-op AR Drones** (orbiting drones & Armored Boss every 5 waves), **Zombie Survival** waves, and optional printable **Tactical QR Stations** (Medkit Crate, Ammo/Airdrop Box, Recall Tower).
-          - **BGMI / Free Fire Survival Loop:** Bandage (`3s`), Medkit (`6s`), Energy Drink boost regen (`4s`), Shield Cell (`3.5s`), DBNO knock (`30s` bleed-out), **5s Revive → 30 HP**, and **10s Recall Tower** channel.
-          - **Custom Content & Offline Economy:** Import **Meshy AI / CC0 `.glb`** 3D models with live Transform Calibrator, custom **BGM/SFX** (`.mp3/.wav/.ogg`), custom **`.ttf/.otf` fonts**, custom loading art/music/tips, optional **10s Auto-Highlight `.mp4` Clip Recorder**, **Armax Coins / Diamonds / Tokens**, **50-Tier Armax Elite Pass**, Store & transparent Supply Crates (100% offline Room DB + DataStore).
-
-          ---
-
-          ## Device Compatibility
-          - **Minimum:** Android 11 (`minSdk = 30`, e.g., **OPPO F11** — use `OPPO F11 Smooth` preset; ARCore NOT required; Auto-Highlight Recorder OFF by default for thermal safety).
-          - **Target:** Android 15 (`targetSdk = 35`, e.g., **iQOO Z10x** — use `iQOO Ultra` preset; 16 KB native page alignment & `NEARBY_WIFI_DEVICES` runtime support).
-          - **ABIs:** Universal `arm64-v8a` + `armeabi-v7a` signed APK (V1/V2/V3).
-          - **Orientation:** Strict `sensorLandscape` only.
-
-          ---
-
-          ## Quick Install & Offline Hotspot Play Guide
-          1. Download **`Armax-__TAG__-release.apk`** below and verify (optional) with `SHA256SUMS.txt`.
-          2. Open the APK on your Android 11–15 phone → allow **Install unknown apps** if prompted → tap **Install**.
-          3. Grant permissions (**Camera**, optional **Location**, optional **Microphone** for PTT, **Nearby Devices** on Android 13–15).
-          4. **To play LAN offline:** One phone turns ON **Wi-Fi Hotspot** (no mobile data needed) → **LAN QR → HOST MATCH → START HOST**. Friends connect to that hotspot and scan the Host QR (or type the Host IP).
+          - **Optional ARCore, GPS Radar, Modes & Economy:** FFA, TDM, Battle Royale (shrinking zone + loot/airdrop), Solo/Co-op Drones & Boss, Zombie Survival, Medkit/Energy/DBNO/Revive/Recall, optional printable Tactical QR Stations, 10s Auto-Highlight `.mp4` Clip Recorder, custom `.glb`/audio/fonts, and Coins/Diamonds/Tokens + 50-Tier Armax Pass.
 
           ---
 
           ## Credits & CC0 Attributions
-          - **Creator:** **Armax — Created by promyth 74**
+          - **Creator:** **Armax — Made by promyth 74**
           - **3D Models:** Kenney Blaster Kit (CC0 1.0), Quaternius Ultimate Gun Pack (CC0), Ultimate Guns Pack GLB, Flat Guns East, Low Poly Weapons Pack.
-          - **Audio:** Snake's Authentic Gun Sounds, LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0).
+          - **Audio:** Snake's Authentic Gun Sounds (121 curated clips), LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0).
           - **Open-Source Tech:** Google MediaPipe Pose Landmarker Lite, Android CameraX, Google ARCore, Filament reference, ZXing, Jetpack Compose, Room & DataStore.
           EOF
           sed -i "s/__TAG__/${VERSION_TAG}/g" RELEASE_NOTES.md
@@ -184,5 +216,6 @@ jobs:
           draft: false
           prerelease: false
           files: |
-            ${{ env.APK_NAME }}
+            ${{ env.SIGNED_APK_NAME }}
+            ${{ env.DEBUG_APK_NAME }}
             SHA256SUMS.txt

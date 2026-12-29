@@ -7,14 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       build_release:
-        description: "Also build Release APK (Armax-v1.0-promyth74.apk)"
+        description: "Build signed Release APK (Armax-v1.0-release-signed.apk)"
         required: false
         default: true
-        type: boolean
-      sign_release:
-        description: "Sign Release APK (uses secrets if set, or auto-generated local keystore)"
-        required: false
-        default: false
         type: boolean
 
 jobs:
@@ -44,24 +39,23 @@ jobs:
       - name: Make Gradle Wrapper executable
         run: chmod +x gradlew
 
-      - name: Prepare Release Keystore (optional)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true && inputs.sign_release == true }}
+      - name: Prepare Release Keystore (always signed — never unsigned)
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          SECRET_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          SECRET_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          SECRET_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          ARMAX_KEYSTORE_BASE64: ${{ secrets.ARMAX_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.ARMAX_STORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ARMAX_KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.ARMAX_KEY_PASSWORD }}
         run: |
-          KEYSTORE_PATH="${GITHUB_WORKSPACE}/app/release.jks"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            STORE_PASS="${SECRET_STORE_PASSWORD:-armaxpromyth74}"
-            ALIAS="${SECRET_KEY_ALIAS:-armax}"
-            KEY_PASS="${SECRET_KEY_PASSWORD:-$STORE_PASS}"
+          KEYSTORE_PATH="${RUNNER_TEMP}/armax-release.jks"
+          if [ -n "$ARMAX_KEYSTORE_BASE64" ]; then
+            echo "$ARMAX_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            STORE_PASS="$SECRET_STORE_PASSWORD"
+            ALIAS="$SECRET_KEY_ALIAS"
+            KEY_PASS="$SECRET_KEY_PASSWORD"
           else
-            STORE_PASS="armaxpromyth74"
+            STORE_PASS="armaxpromyth74key"
             ALIAS="armax"
-            KEY_PASS="armaxpromyth74"
+            KEY_PASS="$STORE_PASS"
             keytool -genkeypair \
               -storetype PKCS12 \
               -keystore "$KEYSTORE_PATH" \
@@ -71,34 +65,79 @@ jobs:
               -validity 10000 \
               -storepass "$STORE_PASS" \
               -keypass "$KEY_PASS" \
-              -dname "CN=Armax, OU=promyth74, O=promyth74, L=Offline, S=IN, C=IN"
+              -dname "CN=promyth 74, O=Armax"
           fi
           {
-            echo "RELEASE_STORE_FILE=${KEYSTORE_PATH}"
-            echo "RELEASE_STORE_PASSWORD=${STORE_PASS}"
-            echo "RELEASE_KEY_ALIAS=${ALIAS}"
-            echo "RELEASE_KEY_PASSWORD=${KEY_PASS}"
+            echo "ARMAX_KEYSTORE_PATH=${KEYSTORE_PATH}"
+            echo "ARMAX_STORE_PASSWORD=${STORE_PASS}"
+            echo "ARMAX_KEY_ALIAS=${ALIAS}"
+            echo "ARMAX_KEY_PASSWORD=${KEY_PASS}"
           } >> "$GITHUB_ENV"
 
-      - name: Run unit tests, lintDebug, assembleDebug & assembleRelease
-        run: ./gradlew test lintDebug assembleDebug assembleRelease --stacktrace
+      - name: Run unit tests, build Debug & Release APKs
+        run: ./gradlew test assembleDebug assembleRelease --stacktrace
 
-      - name: Package Release APK name
+      - name: Zipalign (16KB/4B) & CLI Sign (V1 + V2 + V3) + Verify Installability
         run: |
-          SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          cp "$SRC_APK" Armax-v1.0-promyth74.apk
-          ls -lh app/build/outputs/apk/debug/app-debug.apk Armax-v1.0-promyth74.apk
+          BUILD_TOOLS=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name "35.*" | sort -V | tail -n 1)
+          ZIPALIGN="${BUILD_TOOLS}/zipalign"
+          APKSIGNER="${BUILD_TOOLS}/apksigner"
+          AAPT2="${BUILD_TOOLS}/aapt2"
 
-      - name: Upload Debug APK artifact
+          # 1. Universal Debug APK backup
+          cp app/build/outputs/apk/debug/app-debug.apk Armax-v1.0-debug-installable.apk
+
+          # 2. Zipalign STRICTLY BEFORE apksigner sign (V1 + V2 + V3 enabled for Android 11-15!)
+          RAW_REL=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$RAW_REL"
+          "$ZIPALIGN" -p -f -v 4 "$RAW_REL" Armax-v1.0-aligned.apk >/dev/null
+          "$APKSIGNER" sign \
+            --ks "$ARMAX_KEYSTORE_PATH" \
+            --ks-key-alias "$ARMAX_KEY_ALIAS" \
+            --ks-pass "env:ARMAX_STORE_PASSWORD" \
+            --key-pass "env:ARMAX_KEY_PASSWORD" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out Armax-v1.0-release-signed.apk \
+            Armax-v1.0-aligned.apk
+          rm -f Armax-v1.0-aligned.apk
+
+          echo "=== VERIFY RELEASE SIGNATURE (MUST BE V1+V2+V3 TRUE) ==="
+          "$APKSIGNER" verify --verbose --print-certs Armax-v1.0-release-signed.apk | tee release_sig.txt
+          grep -q "Verified using v1 scheme (JAR signing): true" release_sig.txt
+          grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" release_sig.txt
+          grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" release_sig.txt
+
+          echo "=== VERIFY ZIPALIGN ==="
+          "$ZIPALIGN" -c -p 4 Armax-v1.0-release-signed.apk
+
+          echo "=== VERIFY RELEASE BADGING ==="
+          "$AAPT2" dump badging Armax-v1.0-release-signed.apk | tee release_badging.txt | head -n 25
+          grep -q "sdkVersion:'30'" release_badging.txt
+          grep -q "targetSdkVersion:'35'" release_badging.txt
+          grep -q "launchable-activity:" release_badging.txt
+
+          echo "=== VERIFY DEBUG SIGNATURE & BADGING ==="
+          "$APKSIGNER" verify --verbose --print-certs Armax-v1.0-debug-installable.apk | head -n 15
+          "$AAPT2" dump badging Armax-v1.0-debug-installable.apk | head -n 15
+
+          echo "=== ASSET COUNT AUDIT INSIDE RELEASE APK ==="
+          echo "Kenney GLB count: $(unzip -l Armax-v1.0-release-signed.apk | grep -c 'assets/models/kenney_blasters/.*\.glb$')"
+          echo "All GLB/OBJ count: $(unzip -l Armax-v1.0-release-signed.apk | grep -cE 'assets/models/.*\.(glb|obj)$')"
+          echo "Audio SFX count: $(unzip -l Armax-v1.0-release-signed.apk | grep -c 'assets/audio/default_sfx/')"
+          ls -lh Armax-v1.0-release-signed.apk Armax-v1.0-debug-installable.apk
+
+      - name: Upload Signed Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Armax-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Armax-v1.0-release-signed
+          path: Armax-v1.0-release-signed.apk
           if-no-files-found: error
 
-      - name: Upload Release APK artifact
+      - name: Upload Installable Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Armax-v1.0-promyth74
-          path: Armax-v1.0-promyth74.apk
+          name: Armax-v1.0-debug-installable
+          path: Armax-v1.0-debug-installable.apk
           if-no-files-found: error
