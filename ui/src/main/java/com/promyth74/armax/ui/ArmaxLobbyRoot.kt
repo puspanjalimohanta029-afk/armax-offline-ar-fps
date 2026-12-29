@@ -406,10 +406,17 @@ fun ArmaxLobbyRoot(
                 }
             }
 
-            // Offline ZXing QR LAN Room Shortcut Dialog
+            // Offline Hotspot LAN Host & QR/Manual Join Dialog
             if (showQrDialog) {
-                OfflineQrLanDialog(
+                com.promyth74.armax.ui.screens.QrLanHostJoinDialog(
                     mode = selectedMode,
+                    callsign = settings.callsign,
+                    myTeam = settings.myTeamColor,
+                    onMatchReady = { _, _ ->
+                        showQrDialog = false
+                        stage = AppStage.COMBAT
+                    },
+                    onNotify = showToast,
                     onDismiss = { showQrDialog = false },
                 )
             }

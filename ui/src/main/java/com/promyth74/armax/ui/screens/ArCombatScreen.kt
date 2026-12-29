@@ -219,6 +219,38 @@ fun ArCombatScreen(
         GyroScopeSensorController(context) { state -> sensorState = state }
     }
 
+    // Offline GPS Radar (gracefully falls back to COMPASS ONLY indoors)
+    var gpsFix by remember { mutableStateOf(com.promyth74.armax.radar.GpsRadarFix()) }
+    val gpsController = remember {
+        com.promyth74.armax.radar.OfflineGpsRadarController(context) { fix -> gpsFix = fix }
+    }
+    var showMiniRadar by remember(settings.miniUavRadarVisible) { mutableStateOf(settings.miniUavRadarVisible) }
+    var showQuickChat by remember { mutableStateOf(false) }
+    var activePingBanner by remember { mutableStateOf<String?>(null) }
+    var pttActive by remember { mutableStateOf(false) }
+
+    val pttRadio = remember { com.promyth74.armax.network.UdpPttRadio() }
+    val arCoreStatus = remember(settings.autoArCoreIfAvailable) {
+        com.promyth74.armax.render.ArCoreBridge.checkStatus(context, settings.autoArCoreIfAvailable)
+    }
+
+    val radarBlips = remember {
+        listOf(
+            com.promyth74.armax.radar.RadarBlip("ally_1", "BRAVO", com.promyth74.armax.radar.RadarBlipType.TEAMMATE, 16f, 45f),
+            com.promyth74.armax.radar.RadarBlip("en_1", "DRONE", com.promyth74.armax.radar.RadarBlipType.ENEMY, 14f, 25f),
+            com.promyth74.armax.radar.RadarBlip("drp_1", "DROP", com.promyth74.armax.radar.RadarBlipType.AIRDROP, 22f, 105f),
+            com.promyth74.armax.radar.RadarBlip("twr_1", "TOWER", com.promyth74.armax.radar.RadarBlipType.RECALL_TOWER, 28f, 215f),
+            com.promyth74.armax.radar.RadarBlip("kn_1", "DOWN", com.promyth74.armax.radar.RadarBlipType.KNOCKED, 19f, 305f),
+        )
+    }
+
+    LaunchedEffect(activePingBanner) {
+        if (activePingBanner != null) {
+            delay(2800L)
+            activePingBanner = null
+        }
+    }
+
     // SoundPool wired to our categorized audio suite
     val soundPool = remember {
         SoundPool.Builder()
@@ -250,8 +282,12 @@ fun ArCombatScreen(
     DisposableEffect(Unit) {
         poseHelper.initialize(useGpuIfAvailable = false)
         sensorController.start()
+        if (settings.gpsRadarEnabled) gpsController.start()
+        if (settings.pttVoiceEnabled) pttRadio.startListening()
         onDispose {
             sensorController.stop()
+            gpsController.stop()
+            pttRadio.release()
             poseHelper.close()
             cameraController.release()
             soundPool.release()
@@ -749,7 +785,95 @@ fun ArCombatScreen(
             }
         }
 
-        // 5. TOP HUD BAR: Exit, Kill Feed, Distance Readout, Thermal Saver Badge & Team Toggle
+        // 4.5 SPATIAL WORLD ANCHORS (ARCore plane anchor OR 3DoF IMU Virtual World fallback)
+        val calibratedHeading = ((sensorState.azimuthDeg - settings.calibratedCompassOffsetDeg) + 360f) % 360f
+        if (!isAds) {
+            val markers = com.promyth74.armax.render.ArCoreBridge.starterWorldEntities.map {
+                com.promyth74.armax.render.ArCoreBridge.projectEntityToViewport(it, calibratedHeading)
+            }.filter { it.visible }
+            markers.forEach { m ->
+                val tint = Color(m.entity.kind.colorHex)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = (m.screenX * 620f).dp,
+                            y = (m.screenY * 320f).dp,
+                        )
+                        .graphicsLayer {
+                            scaleX = m.scale.coerceIn(0.65f, 1.25f)
+                            scaleY = m.scale.coerceIn(0.65f, 1.25f)
+                        }
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .border(1.dp, tint, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "${m.entity.kind.label} · ${m.entity.distanceMeters.toInt()}m",
+                        color = tint,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+        }
+
+        // 4.6 TOP COMPASS BAR (N/E/S/W + degree ticks + GPS RADAR / COMPASS ONLY fallback)
+        TopCompassBar(
+            headingDeg = calibratedHeading,
+            gpsMode = if (settings.gpsRadarEnabled) gpsFix.mode else com.promyth74.armax.radar.GpsRadarMode.INDOOR_COMPASS_ONLY,
+            blips = radarBlips,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 6.dp),
+        )
+
+        // 4.7 QUICK-CHAT PING BANNER
+        AnimatedVisibility(
+            visible = activePingBanner != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 48.dp),
+        ) {
+            Text(
+                text = activePingBanner.orEmpty(),
+                color = Color(0xFF111318),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(palette.secondaryAccent)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+
+        // 4.8 TOGGLEABLE MINI UAV SWEEP RADAR (corner)
+        if (showMiniRadar) {
+            MiniUavSweepRadar(
+                headingDeg = calibratedHeading,
+                blips = radarBlips,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 40.dp, end = 14.dp),
+            )
+        }
+
+        // 4.9 RADIAL QUICK-CHAT WHEEL
+        if (showQuickChat) {
+            QuickChatRadialWheel(
+                onPick = { code ->
+                    activePingBanner = "${settings.callsign}: ${code.text}"
+                    playSfx("hit")
+                },
+                onDismiss = { showQuickChat = false },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
+        // 5. TOP HUD BAR: Exit, Kill Feed, ARCore/3DoF Status, Distance Readout, Thermal Saver Badge & Team Toggle
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -784,17 +908,18 @@ fun ArCombatScreen(
                             .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
-                    Text(
-                        text = "ZOOM ${selectedScope.label} (HW ${"%.1f".format(smoothHwZoom)}x)",
-                        color = palette.textPrimary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.surface.copy(alpha = 0.80f))
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                    )
                 }
+
+                Text(
+                    text = arCoreStatus.label,
+                    color = palette.diamondCyan,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
 
                 // Kill Feed
                 killFeed.forEach { entry ->
@@ -811,25 +936,37 @@ fun ArCombatScreen(
                 }
             }
 
-            // Right top: Live range readout + Sim Target test controls
+            // Right top: Range + UAV Toggle + Sim Target controls
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (showMiniRadar) "UAV ON" else "UAV OFF",
+                    color = if (showMiniRadar) palette.tokenGreen else palette.textSecondary,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.surface.copy(alpha = 0.85f))
+                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                        .clickable { showMiniRadar = !showMiniRadar }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
                 activeBounds?.let { b ->
                     Text(
-                        text = "RANGE ${"%.1f".format(b.estimatedDistanceMeters)}m",
+                        text = "RNG ${"%.1f".format(b.estimatedDistanceMeters)}m",
                         color = palette.secondaryAccent,
-                        fontSize = 10.sp,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .background(palette.surface.copy(alpha = 0.85f))
                             .border(1.dp, palette.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
                     )
                 }
                 Text(
                     text = if (simTargetEnabled) "SIM: ${simTargetTeam.label}" else "SIM TARGET",
                     color = if (simTargetEnabled) Color(simTargetTeam.colorHex) else palette.textSecondary,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     fontWeight = FontWeight.Black,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
@@ -842,12 +979,12 @@ fun ArCombatScreen(
                                 simTargetTeam = if (simTargetTeam == TeamColor.BLUE) TeamColor.RED else TeamColor.BLUE
                             }
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
                 )
             }
         }
 
-        // 6. BOTTOM CONTROLS: Scope Selector Strip, Hold Breath (4x/6x/8x), ADS, Reload, Ammo & FIRE Button
+        // 6. BOTTOM CONTROLS: Scope Selector Strip, Ammo, Quick-Chat, PTT Mic, Hold Breath, RLD, ADS & FIRE
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -907,8 +1044,38 @@ fun ArCombatScreen(
                 }
             }
 
-            // Right: HOLD BREATH (on 4x/6x/8x), ADS, RELOAD, and Primary FIRE button
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Right: Quick-Chat, PTT Mic, Hold Breath, RLD, ADS, and FIRE
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.surface.copy(alpha = 0.85f))
+                        .border(1.dp, palette.secondaryAccent, RoundedCornerShape(4.dp))
+                        .clickable { showQuickChat = !showQuickChat }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Text("CHAT", color = palette.secondaryAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                }
+                if (settings.pttVoiceEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(if (pttActive) palette.tokenGreen else palette.surface.copy(alpha = 0.85f))
+                            .border(1.dp, palette.tokenGreen, RoundedCornerShape(4.dp))
+                            .clickable {
+                                pttActive = !pttActive
+                                if (pttActive) pttRadio.startTransmitting() else pttRadio.stopTransmitting()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = if (pttActive) "MIC ON" else "PTT",
+                            color = if (pttActive) Color(0xFF111318) else palette.tokenGreen,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                }
                 if (isAds && selectedScope.hasSway) {
                     Box(
                         modifier = Modifier
@@ -928,7 +1095,7 @@ fun ArCombatScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(46.dp)
                         .clip(CircleShape)
                         .background(palette.surface.copy(alpha = 0.85f))
                         .border(1.5.dp, palette.hairline, CircleShape)
@@ -939,7 +1106,7 @@ fun ArCombatScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(52.dp)
                         .clip(CircleShape)
                         .background(if (isAds) palette.secondaryAccent else palette.surface.copy(alpha = 0.85f))
                         .border(2.dp, palette.secondaryAccent, CircleShape)

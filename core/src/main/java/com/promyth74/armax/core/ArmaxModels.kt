@@ -14,8 +14,11 @@ object ArmaxBrand {
     const val VERSION_NAME = "1.0.0"
     const val HIT_STUN_MS = 600L
     const val MAX_SQUAD_SIZE = 4
-    const val DEFAULT_LAN_DISCOVERY_PORT = 47470
-    const val DEFAULT_LAN_TCP_PORT = 47471
+    const val DEFAULT_LAN_DISCOVERY_PORT = 7475
+    const val DEFAULT_LAN_UDP_PORT = 7475
+    const val DEFAULT_LAN_TCP_PORT = 7474
+    const val DEFAULT_LAN_PTT_PORT = 7476
+    const val DEFAULT_ROOM_SID = "ARMAX-74"
     const val CUSTOM_UI_DIR = "custom_ui"
 }
 
@@ -249,6 +252,7 @@ data class ArmaxSettings(
     val sfxVolume: Float = 0.85f,
     val uiVolume: Float = 0.70f,
     val voiceCalloutsVolume: Float = 0.90f,
+    val pttVoiceEnabled: Boolean = true,
     // Controls & Haptics
     val gyroAimEnabled: Boolean = true,
     val gyroSensitivity: Float = 1.0f,
@@ -261,6 +265,8 @@ data class ArmaxSettings(
     val autoArCoreIfAvailable: Boolean = true,
     val compassFusionEnabled: Boolean = true,
     val gpsBoundaryEnabled: Boolean = true,
+    val gpsRadarEnabled: Boolean = true,
+    val miniUavRadarVisible: Boolean = true,
     val calibratedCompassOffsetDeg: Float = 0f,
     val calibratedRedHueDeg: Float = 0f,
     val calibratedBlueHueDeg: Float = 215f,

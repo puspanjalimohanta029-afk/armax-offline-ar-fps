@@ -23,5 +23,6 @@ android {
 
 dependencies {
     api(project(":core"))
+    api(libs.google.ar.core)
     testImplementation(libs.junit)
 }

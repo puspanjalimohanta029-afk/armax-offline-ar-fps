@@ -319,6 +319,11 @@ fun SettingsContent(
                                 draft = draft.copy(voiceCalloutsVolume = it)
                             }
                         }
+                        item {
+                            ToggleStepper("PTT Squad Voice Radio (UDP 7476)", draft.pttVoiceEnabled) {
+                                draft = draft.copy(pttVoiceEnabled = it)
+                            }
+                        }
                     }
 
                     SettingsTab.CONTROLS -> {
@@ -509,6 +514,16 @@ fun SettingsContent(
                         item {
                             ToggleStepper("GPS Safe-Zone Boundary", draft.gpsBoundaryEnabled) {
                                 draft = draft.copy(gpsBoundaryEnabled = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("Offline GPS Direction Radar", draft.gpsRadarEnabled) {
+                                draft = draft.copy(gpsRadarEnabled = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("Mini UAV Sweep Radar", draft.miniUavRadarVisible) {
+                                draft = draft.copy(miniUavRadarVisible = it)
                             }
                         }
                         item {
