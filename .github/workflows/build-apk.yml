@@ -121,7 +121,7 @@ jobs:
           grep -q "launchable-activity:" release_badging.txt
 
           echo "=== VERIFY DEBUG SIGNATURE & BADGING ==="
-          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 Armax-v1.0-debug-installable.apk > debug_sig.txt
+          "$APKSIGNER" verify --verbose --print-certs Armax-v1.0-debug-installable.apk > debug_sig.txt
           head -n 15 debug_sig.txt
           "$AAPT2" dump badging Armax-v1.0-debug-installable.apk > debug_badging.txt
           head -n 15 debug_badging.txt

@@ -159,7 +159,7 @@ jobs:
           grep -q "launchable-activity:" release_badging.txt
 
           echo "=== DEBUG APK CHECK ==="
-          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 "$DEBUG_APK_NAME" > debug_sig.txt
+          "$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK_NAME" > debug_sig.txt
           head -n 15 debug_sig.txt
           "$AAPT2" dump badging "$DEBUG_APK_NAME" > debug_badging.txt
           head -n 15 debug_badging.txt
