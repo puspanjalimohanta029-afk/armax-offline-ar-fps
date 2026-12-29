@@ -43,7 +43,7 @@ class ArmaxHapticsEngine(context: Context) {
         val timings = longArrayOf(0L, 30L, 55L, 48L)
         val amps = intArrayOf(0, high, 0, high)
         runCatching {
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
+            vibrator?.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
         }
     }
 
@@ -58,7 +58,7 @@ class ArmaxHapticsEngine(context: Context) {
         val timings = longArrayOf(0L, 45L, 120L, 65L)
         val amps = intArrayOf(0, soft, 0, thump)
         runCatching {
-            vibrator.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
+            vibrator?.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
         }
     }
 
