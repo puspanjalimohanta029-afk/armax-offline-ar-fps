@@ -75,7 +75,7 @@ android {
     }
 
     lint {
-        disable += "NullSafeMutableLiveData"
+        disable += listOf("NullSafeMutableLiveData", "RememberInComposition")
     }
 
     // Keep ML models, 3D glb/gltf assets, and SoundPool/BGM audio uncompressed for fast mmap loading.

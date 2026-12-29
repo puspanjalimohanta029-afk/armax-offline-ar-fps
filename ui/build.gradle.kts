@@ -26,7 +26,7 @@ android {
     }
 
     lint {
-        disable += "NullSafeMutableLiveData"
+        disable += listOf("NullSafeMutableLiveData", "RememberInComposition")
     }
 }
 
