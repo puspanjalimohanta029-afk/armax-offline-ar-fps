@@ -1184,7 +1184,7 @@ fun ArCombatScreen(
 
         if (!isAds && !matchEnded && fpWeaponBitmap != null) {
             androidx.compose.foundation.Image(
-                bitmap = androidx.compose.ui.graphics.asImageBitmap(fpWeaponBitmap),
+                bitmap = fpWeaponBitmap.asImageBitmap(),
                 contentDescription = equippedWeapon.displayName,
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 colorFilter = if (pbrSkin.tintAlpha > 0f) {
