@@ -1,6 +1,10 @@
 package com.promyth74.armax.ui
 
-import androidx.compose.foundation.Canvas
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,492 +20,499 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import com.promyth74.armax.core.ArmaxAssetCatalog
 import com.promyth74.armax.core.ArmaxBrand
+import com.promyth74.armax.core.ArmaxSettings
+import com.promyth74.armax.core.ArmaxSettingsRepository
 import com.promyth74.armax.core.GameMode
+import com.promyth74.armax.core.SquadSizeMode
+import com.promyth74.armax.economy.ArmaxEconomyRepository
+import com.promyth74.armax.economy.CrateOpenResult
 import com.promyth74.armax.economy.DefaultEconomyCatalog
+import com.promyth74.armax.economy.EconomyActionResult
 import com.promyth74.armax.economy.WalletState
+import com.promyth74.armax.network.LanRoomQrPayload
+import com.promyth74.armax.network.QrPairingCodec
+import com.promyth74.armax.render.ArCapabilityDetector
 import com.promyth74.armax.render.RenderBackend
-import com.promyth74.armax.ui.theme.ArmaxColors
+import com.promyth74.armax.ui.components.CurrencyPill
+import com.promyth74.armax.ui.components.TacticalButton
+import com.promyth74.armax.ui.components.TopographicBackdrop
+import com.promyth74.armax.ui.screens.ArmaxLoadingScreen
+import com.promyth74.armax.ui.screens.ArmaxPassContent
+import com.promyth74.armax.ui.screens.ArmaxSplashScreen
+import com.promyth74.armax.ui.screens.BuildBlasterContent
+import com.promyth74.armax.ui.screens.CreditsContent
+import com.promyth74.armax.ui.screens.LoadoutContent
+import com.promyth74.armax.ui.screens.MainLobbyContent
+import com.promyth74.armax.ui.screens.SettingsContent
+import com.promyth74.armax.ui.screens.StoreContent
+import com.promyth74.armax.ui.theme.ArmaxTheme
+import com.promyth74.armax.ui.theme.LocalArmaxPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class AppStage { SPLASH, LOADING, LOBBY }
+
+private enum class TopNavTab(val label: String) {
+    PLAY("PLAY"),
+    LOADOUT("LOADOUT"),
+    BUILD_BLASTER("BUILD BLASTER"),
+    ARMAX_PASS("ARMAX PASS"),
+    STORE("STORE"),
+    SETTINGS("SETTINGS"),
+    CREDITS("CREDITS"),
+}
 
 /**
- * Landscape-locked Armax Main Lobby shell synthesized from the 7 UI reference screenshots.
- * Features numbered mode cards, Squad 1/4 readiness strip, Daily Challenges, Battle Pass bar,
- * and Kenney Blaster Kit count badge. Credits: "Armax — Made by promyth 74".
+ * Complete strict-landscape Armax root host wiring:
+ * - Animated Splash ("ARMAX — Created by promyth 74") -> Custom Loading Screen -> Main Lobby
+ * - DataStore Settings + Dynamic Color/Font Theme Engine (with SAF .ttf/.otf font import)
+ * - Room DB Offline Economy (Coins, Diamonds, Tokens, 50-Tier Pass, Store, Supply Crates)
+ * - Offline ZXing QR LAN Quick-Join modal
  */
 @Composable
 fun ArmaxLobbyRoot(
     renderBackend: RenderBackend,
     modifier: Modifier = Modifier,
 ) {
-    var selectedMode by remember { mutableStateOf(GameMode.SOLO_DRONES) }
-    var activeTab by remember { mutableStateOf("PLAY") }
-    val wallet = remember { WalletState() }
-    val challenges = remember { DefaultEconomyCatalog.starterChallenges }
-    val tabs = listOf("PLAY", "LOADOUTS", "GUNSMITH", "PASS", "SETTINGS")
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(ArmaxColors.Background),
-    ) {
-        // Subtle procedural topographic contour lines + crimson diagonal energy slash
-        TopographicBackdrop(modifier = Modifier.fillMaxSize())
+    val settingsRepo = remember { ArmaxSettingsRepository(context) }
+    val economyRepo = remember { ArmaxEconomyRepository(context) }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Top Tactical Nav Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(ArmaxColors.CoralPrimary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "A",
-                            color = Color.White,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 18.sp,
-                        )
-                    }
-                    Text(
-                        text = ArmaxBrand.APP_NAME.uppercase(),
-                        color = ArmaxColors.TextPrimary,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 18.sp,
-                        letterSpacing = 2.sp,
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    tabs.forEach { tab ->
-                        val isSelected = tab == activeTab
-                        Column(
-                            modifier = Modifier
-                                .clickable { activeTab = tab }
-                                .padding(horizontal = 6.dp, vertical = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = tab,
-                                color = if (isSelected) ArmaxColors.TextPrimary else ArmaxColors.TextSecondary,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp,
-                                letterSpacing = 1.sp,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(if (isSelected) 28.dp else 0.dp)
-                                    .height(2.dp)
-                                    .background(ArmaxColors.CoralPrimary),
-                            )
-                        }
-                    }
-                }
+    LaunchedEffect(Unit) {
+        economyRepo.ensureSeeded()
+    }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CurrencyPill(label = "C", value = wallet.coins.toString(), accent = ArmaxColors.GoldAccent)
-                    CurrencyPill(label = "D", value = wallet.diamonds.toString(), accent = Color(0xFF4FC3F7))
-                    CurrencyPill(label = "LVL", value = wallet.passLevel.toString(), accent = ArmaxColors.CoralPrimary)
-                }
+    val settings by settingsRepo.settingsFlow.collectAsState(initial = ArmaxSettings())
+    val wallet by economyRepo.walletFlow.collectAsState(initial = WalletState())
+    val ownedIds by economyRepo.ownedIdsFlow.collectAsState(initial = DefaultEconomyCatalog.starterOwnedIds)
+    val challenges by economyRepo.challengesFlow.collectAsState(initial = DefaultEconomyCatalog.starterChallenges)
+    val claimedPassKeys by economyRepo.claimedPassKeysFlow.collectAsState(initial = emptySet())
+
+    val effectiveBackend = remember(settings.autoArCoreIfAvailable, renderBackend) {
+        if (!settings.autoArCoreIfAvailable) RenderBackend.STANDARD_NON_AR
+        else ArCapabilityDetector.selectBackend(context, true)
+    }
+
+    var stage by remember { mutableStateOf(AppStage.SPLASH) }
+    var activeTab by remember { mutableStateOf(TopNavTab.PLAY) }
+    var selectedMode by remember { mutableStateOf(GameMode.FREE_FOR_ALL) }
+    var squadMode by remember { mutableStateOf(SquadSizeMode.SQUAD) }
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+    var showQrDialog by remember { mutableStateOf(false) }
+    var showDeployDialog by remember { mutableStateOf(false) }
+    var lastCrateResult by remember { mutableStateOf<CrateOpenResult?>(null) }
+
+    LaunchedEffect(toastMessage) {
+        if (toastMessage != null) {
+            delay(2600L)
+            toastMessage = null
+        }
+    }
+
+    val showToast: (String) -> Unit = { msg -> toastMessage = msg }
+
+    val handleEconomyResult: (EconomyActionResult) -> Unit = { res ->
+        when (res) {
+            is EconomyActionResult.Success -> {
+                if (res.crateResult != null) lastCrateResult = res.crateResult
+                else showToast(res.message)
             }
+            is EconomyActionResult.InsufficientFunds -> {
+                showToast("Need ${res.required} ${res.currency.shortCode} (${res.currency.label})")
+            }
+            is EconomyActionResult.AlreadyOwned -> showToast(res.message)
+            is EconomyActionResult.Locked -> showToast(res.message)
+        }
+    }
 
-            Spacer(modifier = Modifier.height(10.dp))
+    val equippedWeapon = remember(wallet.equippedBlasterId) {
+        ArmaxAssetCatalog.allWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
+            ?: ArmaxAssetCatalog.kenneyBlasters.last()
+    }
 
-            // Main 3-Column Landscape Lobby Body
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                // Left Rail — Numbered Mode Selector (01..05)
-                Column(
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "ARENA MODES",
-                        color = ArmaxColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
+    ArmaxTheme(themeConfig = settings.theme) {
+        val palette = LocalArmaxPalette.current
+
+        Box(modifier = modifier.fillMaxSize()) {
+            when (stage) {
+                AppStage.SPLASH -> {
+                    ArmaxSplashScreen(onComplete = { stage = AppStage.LOADING })
+                }
+
+                AppStage.LOADING -> {
+                    ArmaxLoadingScreen(
+                        loadingConfig = settings.loading,
+                        musicVolume = settings.musicVolume,
+                        onLoaded = { stage = AppStage.LOBBY },
                     )
-                    GameMode.entries.forEach { mode ->
-                        val active = mode == selectedMode
+                }
+
+                AppStage.LOBBY -> {
+                    TopographicBackdrop(modifier = Modifier.fillMaxSize())
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        // TOP HORIZONTAL NAVIGATION BAR + LIVE CURRENCY DISPLAY
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (active) ArmaxColors.CoralPrimary else ArmaxColors.Surface.copy(alpha = 0.92f))
-                                .border(
-                                    width = 1.dp,
-                                    color = if (active) ArmaxColors.CoralPrimary else ArmaxColors.Hairline,
-                                    shape = RoundedCornerShape(4.dp),
-                                )
-                                .clickable { selectedMode = mode }
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(palette.primaryAccent)
+                                        .clickable { activeTab = TopNavTab.PLAY },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(text = "A", color = Color.White, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                                }
                                 Text(
-                                    text = mode.code,
-                                    color = if (active) Color.White else ArmaxColors.TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = "ARMAX",
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 14.sp,
+                                    letterSpacing = 1.6.sp,
                                 )
-                                Column {
-                                    Text(
-                                        text = mode.label,
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Black,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = mode.subtitle,
-                                        color = if (active) Color.White.copy(alpha = 0.85f) else ArmaxColors.TextSecondary,
-                                        fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                TopNavTab.entries.forEach { tab ->
+                                    val isSelected = tab == activeTab
+                                    Column(
+                                        modifier = Modifier
+                                            .clickable { activeTab = tab }
+                                            .padding(horizontal = 5.dp, vertical = 3.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            text = tab.label,
+                                            color = if (isSelected) palette.textPrimary else palette.textSecondary,
+                                            fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
+                                            fontSize = 10.sp,
+                                            letterSpacing = 0.7.sp,
+                                            maxLines = 1,
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .width(if (isSelected) 24.dp else 0.dp)
+                                                .height(2.dp)
+                                                .background(palette.primaryAccent),
+                                        )
+                                    }
                                 }
                             }
-                            Text(
-                                text = if (mode.maxPlayers == 1) "SOLO" else "${mode.maxPlayers}P",
-                                color = if (active) Color.White else ArmaxColors.TextSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
 
-                // Center Showcase — Active Mode / Blaster Backbone / Offline Status
-                Box(
-                    modifier = Modifier
-                        .weight(1.25f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    ArmaxColors.SurfaceElevated.copy(alpha = 0.55f),
-                                    ArmaxColors.CrimsonDeep.copy(alpha = 0.35f),
-                                ),
-                            ),
-                        )
-                        .border(1.dp, ArmaxColors.Hairline, RoundedCornerShape(6.dp))
-                        .padding(16.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                CurrencyPill("AC", wallet.coins.toString(), palette.secondaryAccent)
+                                CurrencyPill("AD", wallet.diamonds.toString(), palette.diamondCyan)
+                                CurrencyPill("AT", wallet.tokens.toString(), palette.tokenGreen)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // ACTIVE SCREEN CONTENT
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                        ) {
+                            when (activeTab) {
+                                TopNavTab.PLAY -> MainLobbyContent(
+                                    selectedMode = selectedMode,
+                                    onSelectMode = { selectedMode = it },
+                                    squadMode = squadMode,
+                                    onSelectSquadMode = { squadMode = it },
+                                    equippedWeapon = equippedWeapon,
+                                    skinTint = null,
+                                    wallet = wallet,
+                                    challenges = challenges,
+                                    onClaimChallenge = { id ->
+                                        scope.launch { handleEconomyResult(economyRepo.claimChallenge(id)) }
+                                    },
+                                    onOpenQrLan = { showQrDialog = true },
+                                    onOpenBuildBlaster = { activeTab = TopNavTab.BUILD_BLASTER },
+                                    onStartDeploy = { showDeployDialog = true },
+                                    renderBackend = effectiveBackend,
+                                )
+
+                                TopNavTab.LOADOUT -> LoadoutContent(
+                                    wallet = wallet,
+                                    ownedIds = ownedIds,
+                                    onEquip = { slot, itemId ->
+                                        scope.launch {
+                                            economyRepo.equipItem(slot, itemId)
+                                            showToast("Equipped $itemId to $slot")
+                                        }
+                                    },
+                                )
+
+                                TopNavTab.BUILD_BLASTER -> BuildBlasterContent(
+                                    wallet = wallet,
+                                    ownedIds = ownedIds,
+                                    onEquipBlaster = { blasterId ->
+                                        scope.launch {
+                                            economyRepo.equipItem("BLASTER", blasterId)
+                                            showToast("Equipped blaster blueprint.")
+                                        }
+                                    },
+                                )
+
+                                TopNavTab.ARMAX_PASS -> ArmaxPassContent(
+                                    wallet = wallet,
+                                    claimedPassKeys = claimedPassKeys,
+                                    onUnlockElite = {
+                                        scope.launch { handleEconomyResult(economyRepo.unlockElitePass()) }
+                                    },
+                                    onClaimReward = { reward ->
+                                        scope.launch { handleEconomyResult(economyRepo.claimPassReward(reward)) }
+                                    },
+                                )
+
+                                TopNavTab.STORE -> StoreContent(
+                                    ownedIds = ownedIds,
+                                    onBuyItem = { item ->
+                                        scope.launch { handleEconomyResult(economyRepo.purchaseStoreItem(item)) }
+                                    },
+                                    onOpenCrate = { crate ->
+                                        scope.launch { handleEconomyResult(economyRepo.openSupplyCrate(crate)) }
+                                    },
+                                    lastCrateResult = lastCrateResult,
+                                    onDismissCrateResult = { lastCrateResult = null },
+                                )
+
+                                TopNavTab.SETTINGS -> SettingsContent(
+                                    currentSettings = settings,
+                                    renderBackend = effectiveBackend,
+                                    onSaveSettings = { updated ->
+                                        scope.launch {
+                                            settingsRepo.saveSettings(updated)
+                                            showToast("Settings saved offline!")
+                                        }
+                                    },
+                                    onResetSettings = {
+                                        scope.launch {
+                                            settingsRepo.resetToDefaults()
+                                            showToast("Settings reset to defaults.")
+                                        }
+                                    },
+                                    onNotify = showToast,
+                                )
+
+                                TopNavTab.CREDITS -> CreditsContent()
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // COMPACT FOOTER CREDIT STRIP
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "100% OFFLINE LAN READY",
-                                color = ArmaxColors.OnlineGreen,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp,
+                                text = ArmaxBrand.CREDITS,
+                                color = palette.textSecondary,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
                             )
                             Text(
-                                text = if (renderBackend == RenderBackend.ARCORE_OPTIONAL) "ARCORE AUTO" else "NON-AR DEFAULT",
-                                color = ArmaxColors.GoldAccent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = selectedMode.label,
-                                color = ArmaxColors.TextPrimary,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.5.sp,
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Build Your Blaster · ${ArmaxAssetCatalog.kenneyBlasters.size} Kenney Core + ${ArmaxAssetCatalog.realisticWeapons.size} Realistic Models",
-                                color = ArmaxColors.TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-
-                        // Battle Pass Progress Strip
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "ARMAX PASS · LVL ${wallet.passLevel}",
-                                    color = ArmaxColors.TextPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = "${wallet.passXp} / ${wallet.passXpPerLevel} XP",
-                                    color = ArmaxColors.CoralPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                progress = { wallet.passProgress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(3.dp)),
-                                color = ArmaxColors.CoralPrimary,
-                                trackColor = ArmaxColors.Hairline,
+                                text = "LVL ${wallet.playerLevel} · ${settings.graphicsPreset.label.uppercase()} · API 30–35",
+                                color = palette.textSecondary.copy(alpha = 0.72f),
+                                fontSize = 9.sp,
                             )
                         }
                     }
                 }
+            }
 
-                // Right Rail — Daily Challenges, Squad 1/4, & Bold Deploy CTA
-                Column(
+            // Floating Toast Pill
+            AnimatedVisibility(
+                visible = toastMessage != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 48.dp),
+            ) {
+                Box(
                     modifier = Modifier
-                        .weight(1.05f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.SpaceBetween,
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.surfaceElevated)
+                        .border(1.dp, palette.secondaryAccent, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "DAILY CHALLENGES",
-                            color = ArmaxColors.CoralPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                        )
-                        challenges.forEach { challenge ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(ArmaxColors.Surface.copy(alpha = 0.92f))
-                                    .border(1.dp, ArmaxColors.Hairline, RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = challenge.title,
-                                        color = ArmaxColors.TextPrimary,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = "${challenge.progress}/${challenge.target}",
-                                        color = ArmaxColors.TextSecondary,
-                                        fontSize = 10.sp,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                LinearProgressIndicator(
-                                    progress = { challenge.fraction },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(3.dp),
-                                    color = ArmaxColors.CoralPrimary,
-                                    trackColor = ArmaxColors.Hairline,
-                                )
-                            }
-                        }
+                    Text(
+                        text = toastMessage.orEmpty(),
+                        color = palette.secondaryAccent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
 
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "SQUAD",
-                                color = ArmaxColors.CoralPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "1 / ${ArmaxBrand.MAX_SQUAD_SIZE}",
-                                color = ArmaxColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            repeat(ArmaxBrand.MAX_SQUAD_SIZE) { index ->
-                                val filled = index == 0
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(if (filled) ArmaxColors.SurfaceElevated else ArmaxColors.Surface.copy(alpha = 0.6f))
-                                        .border(
-                                            1.dp,
-                                            if (filled) ArmaxColors.CoralPrimary else ArmaxColors.Hairline,
-                                            RoundedCornerShape(4.dp),
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = if (filled) "YOU" else "+",
-                                        color = if (filled) ArmaxColors.TextPrimary else ArmaxColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-                    }
+            // Offline ZXing QR LAN Room Shortcut Dialog
+            if (showQrDialog) {
+                OfflineQrLanDialog(
+                    mode = selectedMode,
+                    onDismiss = { showQrDialog = false },
+                )
+            }
 
-                    // Bold Deploy CTA Button
-                    Box(
+            // Deploy Readiness Dialog
+            if (showDeployDialog) {
+                Dialog(onDismissRequest = { showDeployDialog = false }) {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(46.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(ArmaxColors.GoldAccent)
-                            .clickable { },
-                        contentAlignment = Alignment.Center,
+                            .width(380.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.surface)
+                            .border(1.5.dp, palette.primaryAccent, RoundedCornerShape(8.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = if (selectedMode == GameMode.SOLO_DRONES) "PLAY SOLO" else "HOST / JOIN LAN",
-                            color = Color(0xFF111318),
-                            fontSize = 15.sp,
+                            text = "DEPLOYMENT BRIEFING",
+                            color = palette.primaryAccent,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 1.4.sp,
                         )
+                        Text(
+                            text = "MODE: ${selectedMode.label} (${squadMode.label})",
+                            color = palette.textPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "BLASTER: ${equippedWeapon.displayName}  ·  PRESET: ${settings.graphicsPreset.label}",
+                            color = palette.textSecondary,
+                            fontSize = 10.sp,
+                        )
+                        Text(
+                            text = "TRACKING: ${if (effectiveBackend == RenderBackend.ARCORE_OPTIONAL) "ARCore Auto-Enabled" else "Non-AR CameraX + Gyro"}",
+                            color = palette.tokenGreen,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TacticalButton(text = "BACK", filled = false, onClick = { showDeployDialog = false })
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TacticalButton(
+                                text = "HOST LAN QR",
+                                accentColor = palette.secondaryAccent,
+                                onClick = {
+                                    showDeployDialog = false
+                                    showQrDialog = true
+                                },
+                            )
+                        }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Footer Credit Line
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = ArmaxBrand.CREDITS,
-                    color = ArmaxColors.TextSecondary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
-                )
-                Text(
-                    text = "v${ArmaxBrand.VERSION_NAME} · STRICT LANDSCAPE · API 30–35",
-                    color = ArmaxColors.TextSecondary.copy(alpha = 0.7f),
-                    fontSize = 10.sp,
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun CurrencyPill(label: String, value: String, accent: Color) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(ArmaxColors.SurfaceElevated)
-            .border(1.dp, ArmaxColors.Hairline, RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Text(text = label, color = accent, fontSize = 10.sp, fontWeight = FontWeight.Black)
-        Text(text = value, color = ArmaxColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun TopographicBackdrop(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        // Subtle contour waves inspired by IMG_b57c5a5c
-        for (i in 0..7) {
-            val yBase = h * (0.1f + i * 0.12f)
-            val path = Path().apply {
-                moveTo(0f, yBase)
-                cubicTo(
-                    w * 0.25f, yBase - 42f + i * 6f,
-                    w * 0.65f, yBase + 46f - i * 4f,
-                    w, yBase - 14f,
-                )
-            }
-            drawPath(
-                path = path,
-                color = ArmaxColors.TopographicLine,
-                style = Stroke(width = 1.5f),
-            )
-        }
-        // Subtle diagonal coral tactical slash inspired by 272b874d & original-be03505a
-        drawLine(
-            color = ArmaxColors.CoralPrimary.copy(alpha = 0.12f),
-            start = Offset(w * 0.0f, h * 0.88f),
-            end = Offset(w * 1.0f, h * 0.16f),
-            strokeWidth = 64f,
+private fun OfflineQrLanDialog(
+    mode: GameMode,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalArmaxPalette.current
+    val qrBitmap = remember(mode) {
+        val payload = LanRoomQrPayload(
+            hostIp = "192.168.43.1",
+            roomCode = "ARMX74",
+            mode = mode,
         )
+        generateQrBitmap(QrPairingCodec.encode(payload), 260)
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Row(
+            modifier = Modifier
+                .width(440.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.surface)
+                .border(1.5.dp, palette.secondaryAccent, RoundedCornerShape(8.dp))
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (qrBitmap != null) {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "Offline LAN QR Code",
+                    modifier = Modifier
+                        .size(144.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.White)
+                        .padding(6.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(text = "OFFLINE QR LAN ROOM", color = palette.secondaryAccent, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                Text(text = "ROOM CODE: ARMX74", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(text = "MODE: ${mode.label}", color = palette.textSecondary, fontSize = 10.sp)
+                Text(text = "UDP 47470 · TCP 47471 · Zero internet required. Squadmates scan over your local Wi-Fi hotspot.", color = palette.textSecondary, fontSize = 9.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                TacticalButton(text = "CLOSE", accentColor = palette.primaryAccent, onClick = onDismiss)
+            }
+        }
     }
 }
+
+private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? = runCatching {
+    val bitMatrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    for (x in 0 until sizePx) {
+        for (y in 0 until sizePx) {
+            bmp.setPixel(x, y, if (bitMatrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+        }
+    }
+    bmp
+}.getOrNull()

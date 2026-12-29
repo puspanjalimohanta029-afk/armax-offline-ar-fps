@@ -9,7 +9,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.promyth74.armax.render.ArCapabilityDetector
 import com.promyth74.armax.ui.ArmaxLobbyRoot
-import com.promyth74.armax.ui.theme.ArmaxTheme
 
 /**
  * Armax — Made by promyth 74.
@@ -27,9 +26,7 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            ArmaxTheme {
-                ArmaxLobbyRoot(renderBackend = renderBackend)
-            }
+            ArmaxLobbyRoot(renderBackend = renderBackend)
         }
     }
 

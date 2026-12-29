@@ -4,26 +4,36 @@ import kotlinx.serialization.Serializable
 
 /**
  * Core identity and global immutable constants for Armax.
- * Armax — Made by promyth 74.
+ * Armax — Created by promyth 74.
  */
 object ArmaxBrand {
     const val APP_NAME = "Armax"
-    const val CREDITS = "Armax — Made by promyth 74"
+    const val CREDITS = "Armax — Created by promyth 74"
+    const val SUBTITLE = "Created by promyth 74"
     const val AUTHOR = "promyth 74"
     const val VERSION_NAME = "1.0.0"
     const val HIT_STUN_MS = 600L
     const val MAX_SQUAD_SIZE = 4
     const val DEFAULT_LAN_DISCOVERY_PORT = 47470
     const val DEFAULT_LAN_TCP_PORT = 47471
+    const val CUSTOM_UI_DIR = "custom_ui"
 }
 
 @Serializable
-enum class GameMode(val code: String, val label: String, val subtitle: String, val maxPlayers: Int) {
-    SOLO_DRONES("01", "SOLO DRONES", "Offline wave target arena", 1),
-    LAN_TDM("02", "LAN TDM", "Fast team deathmatch", 8),
-    BATTLE_ROYALE("03", "BATTLE ROYALE", "Shrinking safe zone survival", 8),
-    ZOMBIE_WAVE("04", "ZOMBIE WAVE", "Co-op horde defense", 4),
-    PRIVATE_QR("05", "PRIVATE QR", "Instant QR room invite", 8),
+enum class GameMode(
+    val code: String,
+    val label: String,
+    val shortLabel: String,
+    val subtitle: String,
+    val maxPlayers: Int,
+    val tag: String,
+) {
+    FREE_FOR_ALL("01", "FREE-FOR-ALL", "FFA", "Every operator for themselves", 8, "PVP"),
+    LAN_TDM("02", "TEAM DEATHMATCH", "TDM", "Fast squad vs squad LAN combat", 8, "PVP"),
+    BATTLE_ROYALE("03", "BATTLE ROYALE", "BR", "Shrinking safe zone survival", 8, "BR"),
+    SOLO_DRONES("04", "SOLO/CO-OP DRONES", "DRONES", "Aerial target wave arena", 4, "PVE"),
+    ZOMBIE_WAVE("05", "SOLO/CO-OP ZOMBIES", "ZOMBIES", "Horde defense & survival", 4, "PVE"),
+    PRIVATE_QR("06", "PRIVATE LAN MATCH", "PRIVATE", "QR invite · custom rules", 8, "LAN"),
 }
 
 @Serializable
@@ -34,27 +44,107 @@ enum class SquadSizeMode(val size: Int, val label: String) {
 }
 
 @Serializable
-enum class OperatorClass(val label: String, val description: String) {
-    ASSAULT("ASSAULT", "Balanced rifleman built for aggressive AR pushes."),
-    TACTICAL("TACTICAL", "Versatile specialist with broader blaster access."),
-    SUPPORT("SUPPORT", "High-capacity suppression and fast shield recovery."),
-    ENGINEER("ENGINEER", "Drone disruption and rapid reload mechanics."),
-    MEDIC("MEDIC", "Faster DBNO revives and bonus medkit efficiency."),
+enum class OperatorClass(val label: String, val description: String, val perks: List<String>) {
+    ASSAULT(
+        "ASSAULT",
+        "Balanced rifleman built for aggressive AR pushes and rapid target transitions.",
+        listOf("RAPID ADS", "FAST MAG", "LOCKED"),
+    ),
+    TACTICAL(
+        "TACTICAL",
+        "Versatile specialist with broader blaster access and faster scope switching.",
+        listOf("OPTIC PRO", "SILENT STEP", "LOCKED"),
+    ),
+    SUPPORT(
+        "SUPPORT",
+        "High-capacity suppression specialist with faster shield recharge timing.",
+        listOf("BIG CELL", "STABLE GRIP", "LOCKED"),
+    ),
+    ENGINEER(
+        "ENGINEER",
+        "Drone disruption expert with bonus damage against aerial & robotic units.",
+        listOf("EMP BONUS", "TECH SCAN", "LOCKED"),
+    ),
+    MEDIC(
+        "MEDIC",
+        "Field rescuer with faster DBNO revives and stronger medkit efficiency.",
+        listOf("QUICK REV", "MED BOOST", "LOCKED"),
+    ),
 }
 
 @Serializable
 enum class GraphicsPreset(
     val label: String,
+    val description: String,
+    val resolutionScale: Float,
     val analysisWidth: Int,
     val analysisHeight: Int,
     val shadowsEnabled: Boolean,
     val sparksEnabled: Boolean,
-    val targetFps: Int,
+    val postProcessEnabled: Boolean,
+    val motionBlurEnabled: Boolean,
+    val targetFps: FpsLimit,
 ) {
-    LOW("LOW", 480, 360, false, false, 30),
-    BALANCED("BALANCED", 640, 480, false, true, 45),
-    HIGH("HIGH", 640, 480, true, true, 60),
-    ULTRA("ULTRA", 960, 720, true, true, 60),
+    LOW(
+        label = "OPPO F11 Smooth",
+        description = "Ultra-lean 4 GB RAM preset",
+        resolutionScale = 0.65f,
+        analysisWidth = 480,
+        analysisHeight = 360,
+        shadowsEnabled = false,
+        sparksEnabled = false,
+        postProcessEnabled = false,
+        motionBlurEnabled = false,
+        targetFps = FpsLimit.FPS_30,
+    ),
+    BALANCED(
+        label = "Balanced",
+        description = "Crisp frames for mid-tier devices",
+        resolutionScale = 0.85f,
+        analysisWidth = 640,
+        analysisHeight = 480,
+        shadowsEnabled = false,
+        sparksEnabled = true,
+        postProcessEnabled = true,
+        motionBlurEnabled = false,
+        targetFps = FpsLimit.FPS_45,
+    ),
+    ULTRA(
+        label = "iQOO Ultra",
+        description = "Max clarity & effects (API 35 ready)",
+        resolutionScale = 1.0f,
+        analysisWidth = 960,
+        analysisHeight = 720,
+        shadowsEnabled = true,
+        sparksEnabled = true,
+        postProcessEnabled = true,
+        motionBlurEnabled = false,
+        targetFps = FpsLimit.FPS_60,
+    ),
+}
+
+@Serializable
+enum class FpsLimit(val label: String, val fps: Int) {
+    FPS_30("30", 30),
+    FPS_45("45", 45),
+    FPS_60("60", 60),
+    UNLIMITED("Unlimited", 120),
+}
+
+@Serializable
+enum class ControlLayoutPreset(val label: String) {
+    TWO_FINGER("2-Finger"),
+    THREE_FINGER("3-Finger"),
+    FOUR_FINGER_CLAW("4-Finger Claw"),
+}
+
+@Serializable
+enum class TacticalFontOption(val id: String, val label: String, val description: String) {
+    TACTICAL_SANS("tactical_sans", "Tactical Sans", "Clean modern geometric HUD face"),
+    MILITARY_MONO("military_mono", "Military Mono", "Stenciled monospace telemetry look"),
+    CONDENSED_BOLD("condensed_bold", "Strike Bold", "High-impact display headers"),
+    CYBER_SERIF("cyber_serif", "Armax Serif", "Sharp futuristic editorial accent"),
+    CUSTOM_FILE("custom_file", "Custom (.ttf/.otf)", "Loaded from imported font file"),
 }
 
 @Serializable
@@ -107,14 +197,59 @@ data class BlasterBuild(
 )
 
 @Serializable
+data class ArmaxThemeConfig(
+    val primaryAccentHex: Long = 0xFFFF4655,
+    val secondaryAccentHex: Long = 0xFFFFD426,
+    val panelTintHex: Long = 0xFF161920,
+    val crosshairColorHex: Long = 0xFF2CE59B,
+    val hitmarkerColorHex: Long = 0xFFFFFFFF,
+    val headshotColorHex: Long = 0xFFFF4655,
+    val hudOpacity: Float = 0.90f,
+    val fontOption: TacticalFontOption = TacticalFontOption.TACTICAL_SANS,
+    val customFontPath: String? = null,
+    val customFontName: String? = null,
+)
+
+@Serializable
+data class CustomLoadingConfig(
+    val customBgImagePath: String? = null,
+    val customMusicPath: String? = null,
+    val customTipText: String = "",
+)
+
+@Serializable
 data class ArmaxSettings(
     val callsign: String = "OPERATOR_74",
-    val graphicsPreset: GraphicsPreset = GraphicsPreset.BALANCED,
-    val autoArCoreIfAvailable: Boolean = true,
-    val gyroAimEnabled: Boolean = true,
+    // Gameplay
     val hitStunEnabled: Boolean = true,
     val safetyBoundaryAlerts: Boolean = true,
     val directionalDamageArrows: Boolean = true,
-    val musicVolume: Float = 0.25f,
+    val autoReloadEnabled: Boolean = true,
+    val safeRadiusMeters: Int = 35,
+    // Graphics
+    val graphicsPreset: GraphicsPreset = GraphicsPreset.BALANCED,
+    val resolutionScale: Float = 0.85f,
+    val fpsLimit: FpsLimit = FpsLimit.FPS_45,
+    val shadowsEnabled: Boolean = false,
+    val sparksEnabled: Boolean = true,
+    val postProcessEnabled: Boolean = true,
+    val motionBlurEnabled: Boolean = false,
+    // Audio
+    val musicVolume: Float = 0.35f,
     val sfxVolume: Float = 0.85f,
+    val uiVolume: Float = 0.70f,
+    val voiceCalloutsVolume: Float = 0.90f,
+    // Controls
+    val gyroAimEnabled: Boolean = true,
+    val gyroSensitivity: Float = 1.0f,
+    val touchSensitivity: Float = 1.0f,
+    val autoFireEnabled: Boolean = false,
+    val controlLayoutPreset: ControlLayoutPreset = ControlLayoutPreset.THREE_FINGER,
+    // Sensors
+    val autoArCoreIfAvailable: Boolean = true,
+    val compassFusionEnabled: Boolean = true,
+    val gpsBoundaryEnabled: Boolean = true,
+    // Theme & Custom Assets
+    val theme: ArmaxThemeConfig = ArmaxThemeConfig(),
+    val loading: CustomLoadingConfig = CustomLoadingConfig(),
 )

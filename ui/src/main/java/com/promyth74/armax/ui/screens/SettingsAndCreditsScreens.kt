@@ -1,0 +1,737 @@
+package com.promyth74.armax.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.promyth74.armax.core.ArmaxBrand
+import com.promyth74.armax.core.ArmaxSettings
+import com.promyth74.armax.core.ControlLayoutPreset
+import com.promyth74.armax.core.FpsLimit
+import com.promyth74.armax.core.GraphicsPreset
+import com.promyth74.armax.core.TacticalFontOption
+import com.promyth74.armax.render.RenderBackend
+import com.promyth74.armax.ui.components.SettingsSliderRow
+import com.promyth74.armax.ui.components.SettingsStepperRow
+import com.promyth74.armax.ui.components.TacticalButton
+import com.promyth74.armax.ui.theme.CustomAssetsManager
+import com.promyth74.armax.ui.theme.LocalArmaxPalette
+
+enum class SettingsTab(val label: String) {
+    GAMEPLAY("Gameplay"),
+    GRAPHICS("Graphics"),
+    AUDIO("Audio"),
+    CONTROLS("Controls"),
+    THEME("Interface & Theme"),
+    SENSORS("Sensors (ARCore/GPS)"),
+    CUSTOM_ASSETS("Custom Assets"),
+    CREDITS("Credits"),
+}
+
+private val SWATCH_COLORS = listOf(
+    0xFFFF4655L, // Coral Crimson
+    0xFFFFD426L, // Amber Gold
+    0xFF2CE59BL, // Tactical Mint
+    0xFF4FC3F7L, // Diamond Cyan
+    0xFFAB47BCL, // Plasma Violet
+    0xFFFF7043L, // Ember Orange
+    0xFFFFFFFFL, // Stark White
+    0xFF161920L, // Obsidian Panel
+    0xFF101924L, // Slate Navy Panel
+    0xFF1C1418L, // Deep Crimson Panel
+)
+
+/**
+ * Multi-tab Settings screen inspired by BGMI, Free Fire, IMG_b57c5a5c & IMG_6ec3b032:
+ * Left vertical rail (8 tabs), hairline steppers & tick sliders, SAF custom asset pickers,
+ * dynamic color/font theme engine, SAVE CHANGES & RESET TO DEFAULT.
+ */
+@Composable
+fun SettingsContent(
+    currentSettings: ArmaxSettings,
+    renderBackend: RenderBackend,
+    onSaveSettings: (ArmaxSettings) -> Unit,
+    onResetSettings: () -> Unit,
+    onNotify: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val palette = LocalArmaxPalette.current
+
+    var activeTab by remember { mutableStateOf(SettingsTab.GRAPHICS) }
+    var draft by remember(currentSettings) { mutableStateOf(currentSettings) }
+
+    val bundledFonts = remember { CustomAssetsManager.listBundledFonts(context) }
+
+    // SAF OpenDocument launchers saving files under filesDir/custom_ui/
+    val bgImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val copied = CustomAssetsManager.copyUriToCustomUi(context, uri, "loading_bg")
+            if (copied != null) {
+                draft = draft.copy(loading = draft.loading.copy(customBgImagePath = copied.first))
+                onNotify("Imported loading background: ${copied.second}")
+            } else {
+                onNotify("Failed to import image.")
+            }
+        }
+    }
+
+    val loadingMusicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val copied = CustomAssetsManager.copyUriToCustomUi(context, uri, "loading_bgm")
+            if (copied != null) {
+                draft = draft.copy(loading = draft.loading.copy(customMusicPath = copied.first))
+                onNotify("Imported loading music: ${copied.second}")
+            } else {
+                onNotify("Failed to import audio.")
+            }
+        }
+    }
+
+    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val copied = CustomAssetsManager.copyUriToCustomUi(context, uri, "custom_font")
+            if (copied != null) {
+                draft = draft.copy(
+                    theme = draft.theme.copy(
+                        fontOption = TacticalFontOption.CUSTOM_FILE,
+                        customFontPath = copied.first,
+                        customFontName = copied.second,
+                    ),
+                )
+                onNotify("Loaded custom font: ${copied.second}")
+            } else {
+                onNotify("Failed to import font file.")
+            }
+        }
+    }
+
+    Row(
+        modifier = modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // Left Vertical Tab Rail (IMG_b57c5a5c + IMG_6ec3b032 style)
+        Column(
+            modifier = Modifier
+                .width(172.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(6.dp))
+                .background(palette.surface.copy(alpha = 0.85f))
+                .border(1.dp, palette.hairline, RoundedCornerShape(6.dp))
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            SettingsTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (selected) palette.secondaryAccent.copy(alpha = 0.14f) else Color.Transparent)
+                        .clickable { activeTab = tab }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = tab.label.uppercase(),
+                        color = if (selected) palette.secondaryAccent else palette.textPrimary.copy(alpha = 0.78f),
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // Right Content Panel + Persistent Save/Reset Footer
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.surface.copy(alpha = 0.88f))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                item {
+                    Text(
+                        text = activeTab.label.uppercase(),
+                        color = palette.secondaryAccent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.4.sp,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+
+                when (activeTab) {
+                    SettingsTab.GAMEPLAY -> {
+                        item {
+                            ToggleStepper("0.6s Hit-Stun Frames", draft.hitStunEnabled) {
+                                draft = draft.copy(hitStunEnabled = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("Safety Boundary Alerts", draft.safetyBoundaryAlerts) {
+                                draft = draft.copy(safetyBoundaryAlerts = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("Directional Damage Arrows", draft.directionalDamageArrows) {
+                                draft = draft.copy(directionalDamageArrows = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("Auto-Reload Empty Mag", draft.autoReloadEnabled) {
+                                draft = draft.copy(autoReloadEnabled = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow(
+                                label = "Safe Play Radius",
+                                value = draft.safeRadiusMeters.toFloat(),
+                                valueRange = 10f..100f,
+                                valueLabel = "${draft.safeRadiusMeters} m",
+                                onValueChange = { draft = draft.copy(safeRadiusMeters = it.toInt()) },
+                            )
+                        }
+                    }
+
+                    SettingsTab.GRAPHICS -> {
+                        item {
+                            val presets = GraphicsPreset.entries
+                            val idx = presets.indexOf(draft.graphicsPreset).coerceAtLeast(0)
+                            SettingsStepperRow(
+                                label = "Device Preset",
+                                value = draft.graphicsPreset.label,
+                                onPrevious = {
+                                    val p = presets[(idx - 1 + presets.size) % presets.size]
+                                    draft = applyPreset(draft, p)
+                                },
+                                onNext = {
+                                    val p = presets[(idx + 1) % presets.size]
+                                    draft = applyPreset(draft, p)
+                                },
+                            )
+                            Text(
+                                text = draft.graphicsPreset.description,
+                                color = palette.textSecondary,
+                                fontSize = 9.sp,
+                                modifier = Modifier.padding(bottom = 4.dp),
+                            )
+                        }
+                        item {
+                            SettingsSliderRow(
+                                label = "Resolution Scale",
+                                value = draft.resolutionScale,
+                                valueRange = 0.50f..1.00f,
+                                valueLabel = "${(draft.resolutionScale * 100).toInt()}%",
+                                onValueChange = { draft = draft.copy(resolutionScale = it) },
+                            )
+                        }
+                        item {
+                            val fpsList = FpsLimit.entries
+                            val idx = fpsList.indexOf(draft.fpsLimit).coerceAtLeast(0)
+                            SettingsStepperRow(
+                                label = "FPS Limit",
+                                value = draft.fpsLimit.label,
+                                onPrevious = { draft = draft.copy(fpsLimit = fpsList[(idx - 1 + fpsList.size) % fpsList.size]) },
+                                onNext = { draft = draft.copy(fpsLimit = fpsList[(idx + 1) % fpsList.size]) },
+                            )
+                        }
+                        item { ToggleStepper("Global Shadows", draft.shadowsEnabled) { draft = draft.copy(shadowsEnabled = it) } }
+                        item { ToggleStepper("Weapon Sparks & Tracers", draft.sparksEnabled) { draft = draft.copy(sparksEnabled = it) } }
+                        item { ToggleStepper("Post-Process Bloom", draft.postProcessEnabled) { draft = draft.copy(postProcessEnabled = it) } }
+                        item { ToggleStepper("Motion Blur", draft.motionBlurEnabled) { draft = draft.copy(motionBlurEnabled = it) } }
+                    }
+
+                    SettingsTab.AUDIO -> {
+                        item {
+                            SettingsSliderRow("Music / BGM Volume", draft.musicVolume, valueLabel = "${(draft.musicVolume * 100).toInt()}%") {
+                                draft = draft.copy(musicVolume = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow("Weapon & Combat SFX", draft.sfxVolume, valueLabel = "${(draft.sfxVolume * 100).toInt()}%") {
+                                draft = draft.copy(sfxVolume = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow("UI Clicks & Tabs", draft.uiVolume, valueLabel = "${(draft.uiVolume * 100).toInt()}%") {
+                                draft = draft.copy(uiVolume = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow("Quick-Chat Voice Cues", draft.voiceCalloutsVolume, valueLabel = "${(draft.voiceCalloutsVolume * 100).toInt()}%") {
+                                draft = draft.copy(voiceCalloutsVolume = it)
+                            }
+                        }
+                    }
+
+                    SettingsTab.CONTROLS -> {
+                        item { ToggleStepper("Gyro Aim", draft.gyroAimEnabled) { draft = draft.copy(gyroAimEnabled = it) } }
+                        item {
+                            val presets = ControlLayoutPreset.entries
+                            val idx = presets.indexOf(draft.controlLayoutPreset).coerceAtLeast(0)
+                            SettingsStepperRow(
+                                label = "HUD Layout Preset",
+                                value = draft.controlLayoutPreset.label,
+                                onPrevious = { draft = draft.copy(controlLayoutPreset = presets[(idx - 1 + presets.size) % presets.size]) },
+                                onNext = { draft = draft.copy(controlLayoutPreset = presets[(idx + 1) % presets.size]) },
+                            )
+                        }
+                        item { ToggleStepper("Auto-Fire On Target", draft.autoFireEnabled) { draft = draft.copy(autoFireEnabled = it) } }
+                        item {
+                            SettingsSliderRow("Gyro Sensitivity", draft.gyroSensitivity, 0.3f..2.0f, "${"%.1f".format(draft.gyroSensitivity)}x") {
+                                draft = draft.copy(gyroSensitivity = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow("Touch Look Sensitivity", draft.touchSensitivity, 0.3f..2.0f, "${"%.1f".format(draft.touchSensitivity)}x") {
+                                draft = draft.copy(touchSensitivity = it)
+                            }
+                        }
+                    }
+
+                    SettingsTab.THEME -> {
+                        item {
+                            val options = TacticalFontOption.entries
+                            val idx = options.indexOf(draft.theme.fontOption).coerceAtLeast(0)
+                            SettingsStepperRow(
+                                label = "Active Font Style",
+                                value = if (draft.theme.fontOption == TacticalFontOption.CUSTOM_FILE) {
+                                    draft.theme.customFontName ?: "Custom Font"
+                                } else draft.theme.fontOption.label,
+                                onPrevious = {
+                                    draft = draft.copy(theme = draft.theme.copy(fontOption = options[(idx - 1 + options.size) % options.size]))
+                                },
+                                onNext = {
+                                    draft = draft.copy(theme = draft.theme.copy(fontOption = options[(idx + 1) % options.size]))
+                                },
+                            )
+                            Text(
+                                text = "Built-in: 4 tactical fonts" + if (bundledFonts.isNotEmpty()) " + ${bundledFonts.size} in assets/fonts/" else " (import .ttf/.otf below)",
+                                color = palette.textSecondary,
+                                fontSize = 9.sp,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                        item {
+                            ColorSwatchRow("Primary Accent", draft.theme.primaryAccentHex) {
+                                draft = draft.copy(theme = draft.theme.copy(primaryAccentHex = it))
+                            }
+                        }
+                        item {
+                            ColorSwatchRow("Secondary Accent", draft.theme.secondaryAccentHex) {
+                                draft = draft.copy(theme = draft.theme.copy(secondaryAccentHex = it))
+                            }
+                        }
+                        item {
+                            ColorSwatchRow("Panel Background Tint", draft.theme.panelTintHex) {
+                                draft = draft.copy(theme = draft.theme.copy(panelTintHex = it))
+                            }
+                        }
+                        item {
+                            ColorSwatchRow("Crosshair Color", draft.theme.crosshairColorHex) {
+                                draft = draft.copy(theme = draft.theme.copy(crosshairColorHex = it))
+                            }
+                        }
+                        item {
+                            ColorSwatchRow("Hitmarker Color", draft.theme.hitmarkerColorHex) {
+                                draft = draft.copy(theme = draft.theme.copy(hitmarkerColorHex = it))
+                            }
+                        }
+                        item {
+                            ColorSwatchRow("Headshot Color", draft.theme.headshotColorHex) {
+                                draft = draft.copy(theme = draft.theme.copy(headshotColorHex = it))
+                            }
+                        }
+                        item {
+                            SettingsSliderRow(
+                                label = "HUD Opacity",
+                                value = draft.theme.hudOpacity,
+                                valueRange = 0.25f..1.0f,
+                                valueLabel = "${(draft.theme.hudOpacity * 100).toInt()}%",
+                                onValueChange = { draft = draft.copy(theme = draft.theme.copy(hudOpacity = it)) },
+                            )
+                        }
+                        item {
+                            // Live mini reticle & hitmarker preview
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(palette.background)
+                                    .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(text = "LIVE HUD RETICLE PREVIEW", color = palette.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    ReticlePreview("CROSS", Color(draft.theme.crosshairColorHex), draft.theme.hudOpacity)
+                                    ReticlePreview("HIT", Color(draft.theme.hitmarkerColorHex), draft.theme.hudOpacity)
+                                    ReticlePreview("HEAD", Color(draft.theme.headshotColorHex), draft.theme.hudOpacity)
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsTab.SENSORS -> {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(palette.background.copy(alpha = 0.7f))
+                                    .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(text = "DETECTED BACKEND", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (renderBackend == RenderBackend.ARCORE_OPTIONAL) "ARCORE INSTALLED (OPTIONAL)" else "NON-AR DEFAULT (CAMERAX + GYRO)",
+                                    color = palette.tokenGreen,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                        item {
+                            ToggleStepper("Auto-Enable ARCore If Supported", draft.autoArCoreIfAvailable) {
+                                draft = draft.copy(autoArCoreIfAvailable = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("Compass + Gyro Sensor Fusion", draft.compassFusionEnabled) {
+                                draft = draft.copy(compassFusionEnabled = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("GPS Safe-Zone Boundary", draft.gpsBoundaryEnabled) {
+                                draft = draft.copy(gpsBoundaryEnabled = it)
+                            }
+                        }
+                    }
+
+                    SettingsTab.CUSTOM_ASSETS -> {
+                        item {
+                            CustomAssetSlotRow(
+                                title = "Custom Loading Background Image",
+                                subtitle = draft.loading.customBgImagePath?.substringAfterLast('/') ?: "Default topographic tactical backdrop",
+                                onImport = { bgImagePicker.launch(arrayOf("image/*")) },
+                                onClear = {
+                                    CustomAssetsManager.clearCustomSlot(context, "loading_bg")
+                                    draft = draft.copy(loading = draft.loading.copy(customBgImagePath = null))
+                                    onNotify("Reset loading background to default.")
+                                },
+                            )
+                        }
+                        item {
+                            CustomAssetSlotRow(
+                                title = "Custom Loading Music (.mp3/.ogg/.wav)",
+                                subtitle = draft.loading.customMusicPath?.substringAfterLast('/') ?: "Default bundled lobby loop",
+                                onImport = { loadingMusicPicker.launch(arrayOf("audio/*")) },
+                                onClear = {
+                                    CustomAssetsManager.clearCustomSlot(context, "loading_bgm")
+                                    draft = draft.copy(loading = draft.loading.copy(customMusicPath = null))
+                                    onNotify("Reset loading music to default.")
+                                },
+                            )
+                        }
+                        item {
+                            CustomAssetSlotRow(
+                                title = "Custom Typography Font (.ttf/.otf)",
+                                subtitle = draft.theme.customFontName ?: "Built-in: ${draft.theme.fontOption.label}",
+                                onImport = { fontPicker.launch(arrayOf("font/*", "application/octet-stream", "*/*")) },
+                                onClear = {
+                                    CustomAssetsManager.clearCustomSlot(context, "custom_font")
+                                    draft = draft.copy(
+                                        theme = draft.theme.copy(
+                                            fontOption = TacticalFontOption.TACTICAL_SANS,
+                                            customFontPath = null,
+                                            customFontName = null,
+                                        ),
+                                    )
+                                    onNotify("Reset font to Tactical Sans.")
+                                },
+                            )
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "CUSTOM LOADING SCREEN TIP TEXT",
+                                color = palette.textPrimary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            OutlinedTextField(
+                                value = draft.loading.customTipText,
+                                onValueChange = { draft = draft.copy(loading = draft.loading.copy(customTipText = it)) },
+                                placeholder = { Text("Enter your custom squad tip shown while loading...", fontSize = 10.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = palette.secondaryAccent,
+                                    unfocusedBorderColor = palette.hairline,
+                                    focusedTextColor = palette.textPrimary,
+                                    unfocusedTextColor = palette.textPrimary,
+                                ),
+                            )
+                        }
+                    }
+
+                    SettingsTab.CREDITS -> {
+                        item { CreditsBlock(compact = true) }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Persistent SAVE CHANGES / RESET TO DEFAULT bar (IMG_6ec3b032 style)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TacticalButton(
+                    text = "RESET TO DEFAULT",
+                    filled = false,
+                    onClick = {
+                        draft = ArmaxSettings()
+                        onResetSettings()
+                    },
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                TacticalButton(
+                    text = "SAVE CHANGES",
+                    accentColor = palette.secondaryAccent,
+                    onClick = { onSaveSettings(draft) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleStepper(label: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    SettingsStepperRow(
+        label = label,
+        value = if (enabled) "ON" else "OFF",
+        onPrevious = { onChange(!enabled) },
+        onNext = { onChange(!enabled) },
+    )
+}
+
+@Composable
+private fun ColorSwatchRow(label: String, selectedHex: Long, onPick: (Long) -> Unit) {
+    val palette = LocalArmaxPalette.current
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(text = label.uppercase(), color = palette.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(SWATCH_COLORS) { hex ->
+                val selected = hex == selectedHex
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color(hex))
+                        .border(if (selected) 2.5.dp else 1.dp, if (selected) Color.White else palette.hairline, CircleShape)
+                        .clickable { onPick(hex) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReticlePreview(label: String, color: Color, opacity: Float) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(modifier = Modifier.size(16.dp)) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val tint = color.copy(alpha = opacity)
+            drawLine(tint, Offset(c.x - 6f, c.y), Offset(c.x + 6f, c.y), strokeWidth = 2f)
+            drawLine(tint, Offset(c.x, c.y - 6f), Offset(c.x, c.y + 6f), strokeWidth = 2f)
+        }
+        Text(text = label, color = color.copy(alpha = opacity), fontSize = 8.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+private fun CustomAssetSlotRow(
+    title: String,
+    subtitle: String,
+    onImport: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val palette = LocalArmaxPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(palette.background.copy(alpha = 0.6f))
+            .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(text = subtitle, color = palette.textSecondary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        TacticalButton(text = "IMPORT", accentColor = palette.secondaryAccent, onClick = onImport)
+        Spacer(modifier = Modifier.width(6.dp))
+        TacticalButton(text = "RESET", filled = false, onClick = onClear)
+    }
+}
+
+private fun applyPreset(base: ArmaxSettings, preset: GraphicsPreset): ArmaxSettings = base.copy(
+    graphicsPreset = preset,
+    resolutionScale = preset.resolutionScale,
+    fpsLimit = preset.targetFps,
+    shadowsEnabled = preset.shadowsEnabled,
+    sparksEnabled = preset.sparksEnabled,
+    postProcessEnabled = preset.postProcessEnabled,
+    motionBlurEnabled = preset.motionBlurEnabled,
+)
+
+/**
+ * Full-screen landscape Credits tab honoring "Armax — Created by promyth 74"
+ * and all bundled CC0/open-source creators & libraries.
+ */
+@Composable
+fun CreditsContent(modifier: Modifier = Modifier) {
+    val palette = LocalArmaxPalette.current
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(6.dp))
+            .background(palette.surface.copy(alpha = 0.88f))
+            .border(1.dp, palette.hairline, RoundedCornerShape(6.dp))
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item { CreditsBlock(compact = false) }
+    }
+}
+
+@Composable
+private fun CreditsBlock(compact: Boolean) {
+    val palette = LocalArmaxPalette.current
+    val attributions = listOf(
+        "Kenney Blaster Kit" to "CC0 1.0 · Core modular blasters, clips, targets & side silhouettes",
+        "Quaternius Ultimate Gun Pack" to "CC0 · Realistic low-poly weapons & modular scopes/accessories",
+        "Snake's Authentic Gun Sounds" to "Free Game Audio · Isolated 5.56 / 7.62x39 / 7.62x54R gunfire",
+        "LoudAndClear (Ludustry)" to "Free Game License · Tactical weapon SFX, reloads, hitmarkers & UI",
+        "Chisper Sci-Fi Weapons (Qvantor)" to "CC0 1.0 · Blaster, laser, railgun, EMP & electric stun SFX",
+        "Google MediaPipe & CameraX" to "Apache-2.0 · Offline Pose tracking & native optical zoom",
+        "Google Filament & SceneView" to "Apache-2.0 · Mobile PBR .glb 3D rendering reference pipeline",
+        "ZXing & Near P2P Pattern" to "Apache-2.0 / MIT · Offline QR room pairing & UDP/TCP LAN sync",
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(palette.primaryAccent.copy(alpha = 0.14f))
+                .border(1.dp, palette.primaryAccent, RoundedCornerShape(6.dp))
+                .padding(if (compact) 12.dp else 18.dp),
+        ) {
+            Text(
+                text = "ARMAX",
+                color = palette.textPrimary,
+                fontSize = if (compact) 20.sp else 30.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 5.sp,
+            )
+            Text(
+                text = ArmaxBrand.CREDITS,
+                color = palette.secondaryAccent,
+                fontSize = if (compact) 12.sp else 15.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "100% Offline Native Android AR FPS LAN Multiplayer · Kotlin · Jetpack Compose · Room · DataStore · STRICT LANDSCAPE · API 30–35",
+                color = palette.textSecondary,
+                fontSize = 10.sp,
+            )
+        }
+
+        Text(
+            text = "OPEN-SOURCE & CC0 ATTRIBUTIONS",
+            color = palette.secondaryAccent,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.2.sp,
+        )
+
+        attributions.forEach { (title, desc) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(palette.background.copy(alpha = 0.55f))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = title, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(text = desc, color = palette.textSecondary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
