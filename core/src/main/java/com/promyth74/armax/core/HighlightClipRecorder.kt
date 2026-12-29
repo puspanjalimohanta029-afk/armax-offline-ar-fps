@@ -32,7 +32,7 @@ data class HighlightClipRecord(
  * Lightweight rolling ring buffer holding up to 10 seconds of gameplay+HUD frames
  * (encoded compactly as JPEG bytes in RAM so low-RAM phones like OPPO F11 stay safe).
  * When a Headshot Kill, Multi-Kill, or Boss/BR Victory occurs, flushes the buffer to
- * Movies/Armax/*.mp4 via Android MediaCodec + MediaMuxer + MediaStore (zero storage permissions).
+ * Movies/Armax/ MP4 files via Android MediaCodec + MediaMuxer + MediaStore (zero storage permissions).
  *
  * OFF by default on OPPO F11 Smooth preset for thermal safety.
  */
