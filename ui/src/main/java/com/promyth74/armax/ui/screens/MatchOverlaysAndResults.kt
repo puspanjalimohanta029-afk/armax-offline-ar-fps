@@ -298,6 +298,9 @@ fun MatchResultsMvpOverlay(
     rewards: MatchRewardSummary?,
     onPlayAgain: () -> Unit,
     onBackToLobby: () -> Unit,
+    latestClip: com.promyth74.armax.core.HighlightClipRecord? = null,
+    onWatchClip: ((com.promyth74.armax.core.HighlightClipRecord) -> Unit)? = null,
+    onShareClip: ((com.promyth74.armax.core.HighlightClipRecord) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalArmaxPalette.current
@@ -386,6 +389,37 @@ fun MatchResultsMvpOverlay(
                         }
                     } else {
                         Text(text = "Saving offline progress...", color = palette.textSecondary, fontSize = 9.sp)
+                    }
+                }
+
+                if (latestClip != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF141822))
+                            .border(1.dp, palette.diamondCyan, RoundedCornerShape(5.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("HIGHLIGHT CLIP (${latestClip.durationSec}s · ${latestClip.reason})", color = palette.diamondCyan, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+                            Text("Saved: Movies/Armax/${latestClip.displayName}", color = palette.textSecondary, fontSize = 7.5.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            TacticalButton(
+                                text = "WATCH",
+                                accentColor = palette.diamondCyan,
+                                contentColor = Color(0xFF111318),
+                                onClick = { onWatchClip?.invoke(latestClip) },
+                            )
+                            TacticalButton(
+                                text = "SHARE",
+                                filled = false,
+                                onClick = { onShareClip?.invoke(latestClip) },
+                            )
+                        }
                     }
                 }
 

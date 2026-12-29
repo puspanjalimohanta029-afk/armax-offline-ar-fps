@@ -267,6 +267,16 @@ fun SettingsContent(
                             )
                         }
                         item {
+                            ToggleStepper("Auto-Highlight Clip Recorder (10s .mp4)", draft.highlightRecorderEnabled) {
+                                draft = draft.copy(highlightRecorderEnabled = it)
+                            }
+                            Text(
+                                text = "Saves Headshot, Multi-Kill & Boss/BR Victory clips to Movies/Armax/. OFF by default in OPPO F11 Smooth preset.",
+                                color = palette.textSecondary,
+                                fontSize = 8.sp,
+                            )
+                        }
+                        item {
                             var showStationGen by remember { mutableStateOf(false) }
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -385,6 +395,36 @@ fun SettingsContent(
                                 onPrevious = { draft = draft.copy(controlLayoutPreset = presets[(idx - 1 + presets.size) % presets.size]) },
                                 onNext = { draft = draft.copy(controlLayoutPreset = presets[(idx + 1) % presets.size]) },
                             )
+                        }
+                        item {
+                            var showHudEditor by remember { mutableStateOf(false) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text("BGMI-Style Custom HUD Layout Editor", color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Active: ${draft.hudLayout.activeProfile.label} · Drag 14 controls, Scale & Opacity", color = palette.textSecondary, fontSize = 8.5.sp)
+                                }
+                                TacticalButton(
+                                    text = "OPEN HUD EDITOR",
+                                    accentColor = palette.secondaryAccent,
+                                    contentColor = Color(0xFF111318),
+                                    onClick = { showHudEditor = true },
+                                )
+                            }
+                            if (showHudEditor) {
+                                HudLayoutEditorDialog(
+                                    initialLayout = draft.hudLayout,
+                                    onSave = { updatedLayout ->
+                                        draft = draft.copy(hudLayout = updatedLayout)
+                                        showHudEditor = false
+                                        onNotify("Saved ${updatedLayout.activeProfile.label} HUD layout! Tap SAVE CHANGES.")
+                                    },
+                                    onDismiss = { showHudEditor = false },
+                                )
+                            }
                         }
                         item { ToggleStepper("Auto-Fire On Target", draft.autoFireEnabled) { draft = draft.copy(autoFireEnabled = it) } }
                         item {
@@ -836,6 +876,8 @@ private fun applyPreset(base: ArmaxSettings, preset: GraphicsPreset): ArmaxSetti
     sparksEnabled = preset.sparksEnabled,
     postProcessEnabled = preset.postProcessEnabled,
     motionBlurEnabled = preset.motionBlurEnabled,
+    oppoF11ThermalSaverEnabled = if (preset == GraphicsPreset.LOW) true else base.oppoF11ThermalSaverEnabled,
+    highlightRecorderEnabled = if (preset == GraphicsPreset.LOW) false else base.highlightRecorderEnabled,
 )
 
 /**

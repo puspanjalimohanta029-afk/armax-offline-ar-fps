@@ -14,7 +14,7 @@ on:
       sign_release:
         description: "Sign Release APK (uses secrets if set, or auto-generated local keystore)"
         required: false
-        default: true
+        default: false
         type: boolean
 
 jobs:
@@ -43,16 +43,6 @@ jobs:
 
       - name: Make Gradle Wrapper executable
         run: chmod +x gradlew
-
-      - name: Run unit tests & build Debug APK
-        run: ./gradlew test assembleDebug --stacktrace
-
-      - name: Upload Debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Armax-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
 
       - name: Prepare Release Keystore (optional)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true && inputs.sign_release == true }}
@@ -90,16 +80,23 @@ jobs:
             echo "RELEASE_KEY_PASSWORD=${KEY_PASS}"
           } >> "$GITHUB_ENV"
 
-      - name: Build Release APK (Armax-v1.0-promyth74.apk)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true }}
+      - name: Run unit tests, lintDebug, assembleDebug & assembleRelease
+        run: ./gradlew test lintDebug assembleDebug assembleRelease --stacktrace
+
+      - name: Package Release APK name
         run: |
-          ./gradlew assembleRelease --stacktrace
           SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           cp "$SRC_APK" Armax-v1.0-promyth74.apk
-          ls -lh Armax-v1.0-promyth74.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk Armax-v1.0-promyth74.apk
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Armax-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
       - name: Upload Release APK artifact
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true }}
         uses: actions/upload-artifact@v4
         with:
           name: Armax-v1.0-promyth74

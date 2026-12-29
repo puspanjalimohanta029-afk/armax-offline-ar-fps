@@ -8,8 +8,8 @@ import kotlinx.serialization.Serializable
  */
 object ArmaxBrand {
     const val APP_NAME = "Armax"
-    const val CREDITS = "Armax — Created by promyth 74"
-    const val SUBTITLE = "Created by promyth 74"
+    const val CREDITS = "Armax — Made by promyth 74"
+    const val SUBTITLE = "Made by promyth 74"
     const val AUTHOR = "promyth 74"
     const val VERSION_NAME = "1.0.0"
     const val HIT_STUN_MS = 600L
@@ -278,6 +278,10 @@ data class ArmaxSettings(
     val matchTimerSeconds: Int = 300,
     val bestDroneWave: Int = 0,
     val bestZombieWave: Int = 0,
+    // Auto-Highlight Clip Recorder (OFF by default in OPPO F11 Smooth preset for thermal safety)
+    val highlightRecorderEnabled: Boolean = false,
+    // BGMI-style Custom HUD Layout Editor (3 saveable profiles)
+    val hudLayout: HudLayoutConfig = HudLayoutConfig(),
     // Theme & Custom Assets
     val theme: ArmaxThemeConfig = ArmaxThemeConfig(),
     val loading: CustomLoadingConfig = CustomLoadingConfig(),

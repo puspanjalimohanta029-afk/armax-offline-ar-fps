@@ -65,6 +65,7 @@ fun MainLobbyContent(
     onClaimChallenge: (String) -> Unit,
     onOpenQrLan: () -> Unit,
     onOpenQrStations: () -> Unit = {},
+    onOpenHudEditor: () -> Unit = {},
     onOpenCalibration: () -> Unit,
     onOpenBuildBlaster: () -> Unit,
     onStartDeploy: () -> Unit,
@@ -218,6 +219,21 @@ fun MainLobbyContent(
                         fontWeight = FontWeight.Black,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(palette.surfaceElevated)
+                                .border(1.dp, palette.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+                                .clickable(onClick = onOpenHudEditor)
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "HUD",
+                                color = palette.secondaryAccent,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(3.dp))

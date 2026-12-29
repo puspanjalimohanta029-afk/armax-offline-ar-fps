@@ -127,6 +127,7 @@ fun ArmaxLobbyRoot(
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var showQrDialog by remember { mutableStateOf(false) }
     var showQrStationDialog by remember { mutableStateOf(false) }
+    var showHudEditorDialog by remember { mutableStateOf(false) }
     var showCalibrationDialog by remember { mutableStateOf(false) }
     var showDeployDialog by remember { mutableStateOf(false) }
     var lastCrateResult by remember { mutableStateOf<CrateOpenResult?>(null) }
@@ -305,6 +306,8 @@ fun ArmaxLobbyRoot(
                                         scope.launch { handleEconomyResult(economyRepo.claimChallenge(id)) }
                                     },
                                     onOpenQrLan = { showQrDialog = true },
+                                    onOpenQrStations = { showQrStationDialog = true },
+                                    onOpenHudEditor = { showHudEditorDialog = true },
                                     onOpenCalibration = { showCalibrationDialog = true },
                                     onOpenBuildBlaster = { activeTab = TopNavTab.BUILD_BLASTER },
                                     onStartDeploy = { showDeployDialog = true },
@@ -449,6 +452,21 @@ fun ArmaxLobbyRoot(
                 com.promyth74.armax.ui.screens.QrStationGeneratorDialog(
                     onNotify = showToast,
                     onDismiss = { showQrStationDialog = false },
+                )
+            }
+
+            // BGMI-Style Custom HUD Layout Editor (3 Saveable Profiles, DataStore-persisted)
+            if (showHudEditorDialog) {
+                com.promyth74.armax.ui.screens.HudLayoutEditorDialog(
+                    initialLayout = settings.hudLayout,
+                    onSave = { updatedLayout ->
+                        scope.launch {
+                            settingsRepo.saveSettings(settings.copy(hudLayout = updatedLayout))
+                            showHudEditorDialog = false
+                            showToast("HUD layout saved (${updatedLayout.activeProfile.label})!")
+                        }
+                    },
+                    onDismiss = { showHudEditorDialog = false },
                 )
             }
 

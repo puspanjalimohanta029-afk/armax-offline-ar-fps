@@ -175,6 +175,7 @@ fun ArCombatScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val palette = LocalArmaxPalette.current
     val scope = rememberCoroutineScope()
+    val hostView = androidx.compose.ui.platform.LocalView.current
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -182,13 +183,59 @@ fun ArCombatScreen(
                 PackageManager.PERMISSION_GRANTED,
         )
     }
+    val requiredRuntimePermissions = remember {
+        buildList {
+            add(Manifest.permission.CAMERA)
+            if (settings.gpsRadarEnabled) add(Manifest.permission.ACCESS_FINE_LOCATION)
+            if (settings.pttVoiceEnabled) add(Manifest.permission.RECORD_AUDIO)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }
+        }.toTypedArray()
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted -> hasCameraPermission = granted }
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        hasCameraPermission = results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
 
     LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
-            permissionLauncher.launch(Manifest.permission.CAMERA)
+        val missing = requiredRuntimePermissions.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    // Optional Auto-Highlight 10-second Clip Recorder (OFF by default in OPPO F11 Smooth preset)
+    val highlightBuffer = remember { com.promyth74.armax.core.HighlightRingBuffer(maxDurationMs = 10_000L, targetFps = 4) }
+    var latestHighlightClip by remember { mutableStateOf<com.promyth74.armax.core.HighlightClipRecord?>(null) }
+    var isExportingHighlight by remember { mutableStateOf(false) }
+
+    val triggerHighlightClip: (String) -> Unit = { reason ->
+        if (settings.highlightRecorderEnabled && !isExportingHighlight && highlightBuffer.frameCount() > 0) {
+            isExportingHighlight = true
+            scope.launch {
+                val saved = com.promyth74.armax.core.HighlightClipRecorder.exportMp4Clip(context, highlightBuffer, reason)
+                if (saved != null) {
+                    latestHighlightClip = saved
+                }
+                isExportingHighlight = false
+            }
+        }
+    }
+
+    LaunchedEffect(settings.highlightRecorderEnabled) {
+        if (settings.highlightRecorderEnabled) {
+            while (!matchEnded) {
+                com.promyth74.armax.core.HighlightClipRecorder.captureViewFrame(hostView, maxWidth = 640)?.let { bmp ->
+                    highlightBuffer.pushFrame(bmp)
+                    bmp.recycle()
+                }
+                delay(250L) // 4 FPS compact ring buffer
+            }
         }
     }
 
@@ -462,6 +509,9 @@ fun ArCombatScreen(
 
     val finishMatch: (Boolean, Int) -> Unit = { victory, placement ->
         if (!matchEnded) {
+            if (victory && (mode == GameMode.BATTLE_ROYALE || currentWave >= 5)) {
+                triggerHighlightClip(if (mode == GameMode.BATTLE_ROYALE) "BR_VICTORY" else "BOSS_VICTORY")
+            }
             matchEnded = true
             val board = listOf(
                 LeaderboardEntry("local", settings.callsign, settings.myTeamColor, kills, deaths, assists, damageDealt, headshots, revives, isLocalPlayer = true),
@@ -724,6 +774,7 @@ fun ArCombatScreen(
                         kills += 1
                         if (isCore) headshots += 1
                         playSfx("kill")
+                        if (updatedDrone.isBoss) triggerHighlightClip("BOSS_DRONE_W$currentWave")
                         killFeed.add(0, "YOU [EMP] ${if (updatedDrone.isBoss) "BOSS DRONE" else "DRONE"} W$currentWave")
                         if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
                         if (activeDrones.all { it.isDefeated }) {
@@ -834,6 +885,7 @@ fun ArCombatScreen(
                                     killFeed.add(0, "YOU [HEADSHOT] TARGET · ${dmg} DMG")
                                     if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
                                     playSfx("kill")
+                                    triggerHighlightClip(if (kills >= 2) "MULTI_KILL_$kills" else "HEADSHOT_KILL")
                                     if (mode == GameMode.FREE_FOR_ALL && kills >= settings.ffaKillTarget) {
                                         finishMatch(true, 1)
                                     }
@@ -913,7 +965,7 @@ fun ArCombatScreen(
                     .fillMaxSize()
                     .background(Color(0xFF0E1014))
                     .pointerInput(Unit) {
-                        detectTapGestures { permissionLauncher.launch(Manifest.permission.CAMERA) }
+                        detectTapGestures { permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA)) }
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -1668,48 +1720,79 @@ fun ArCombatScreen(
                         )
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(palette.surface.copy(alpha = 0.85f))
-                        .border(1.5.dp, palette.hairline, CircleShape)
-                        .clickable(onClick = performReload),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("RLD", color = palette.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                val rldLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.RELOAD)
+                val adsLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.ADS_SCOPE)
+                val rFireLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.RIGHT_FIRE)
+                if (rldLayout.visible) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp * rldLayout.scale.coerceIn(0.6f, 1.5f))
+                            .graphicsLayer { alpha = rldLayout.opacity }
+                            .clip(CircleShape)
+                            .background(palette.surface.copy(alpha = 0.85f))
+                            .border(1.5.dp, palette.hairline, CircleShape)
+                            .clickable(onClick = performReload),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("RLD", color = palette.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(if (isAds) palette.secondaryAccent else palette.surface.copy(alpha = 0.85f))
-                        .border(2.dp, palette.secondaryAccent, CircleShape)
-                        .clickable {
-                            isAds = !isAds
-                            poseHelper.notifyCombatBoost()
-                            playSfx("scope")
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (isAds) selectedScope.label else "ADS",
-                        color = if (isAds) Color(0xFF111318) else palette.secondaryAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                    )
+                if (adsLayout.visible) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp * adsLayout.scale.coerceIn(0.6f, 1.5f))
+                            .graphicsLayer { alpha = adsLayout.opacity }
+                            .clip(CircleShape)
+                            .background(if (isAds) palette.secondaryAccent else palette.surface.copy(alpha = 0.85f))
+                            .border(2.dp, palette.secondaryAccent, CircleShape)
+                            .clickable {
+                                isAds = !isAds
+                                poseHelper.notifyCombatBoost()
+                                playSfx("scope")
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (isAds) selectedScope.label else "ADS",
+                            color = if (isAds) Color(0xFF111318) else palette.secondaryAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(palette.primaryAccent.copy(alpha = 0.90f))
-                        .border(3.dp, Color.White, CircleShape)
-                        .clickable(onClick = performFire),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("FIRE", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                if (rFireLayout.visible) {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp * rFireLayout.scale.coerceIn(0.6f, 1.5f))
+                            .graphicsLayer { alpha = rFireLayout.opacity }
+                            .clip(CircleShape)
+                            .background(palette.primaryAccent.copy(alpha = 0.90f))
+                            .border(3.dp, Color.White, CircleShape)
+                            .clickable(onClick = performFire),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("FIRE", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                    }
                 }
+            }
+        }
+
+        // Optional Left Fire Button (enabled in Claw 4-Finger & Custom HUD layouts)
+        val lFireLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.LEFT_FIRE)
+        if (lFireLayout.visible && !matchEnded) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 18.dp, bottom = 36.dp)
+                    .size(58.dp * lFireLayout.scale.coerceIn(0.6f, 1.5f))
+                    .graphicsLayer { alpha = lFireLayout.opacity }
+                    .clip(CircleShape)
+                    .background(palette.primaryAccent.copy(alpha = 0.85f))
+                    .border(2.dp, Color.White, CircleShape)
+                    .clickable(onClick = performFire),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("L-FIRE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
             }
         }
 
@@ -1729,10 +1812,33 @@ fun ArCombatScreen(
                 MatchResultsMvpOverlay(
                     stats = summary,
                     rewards = rewardSummary,
+                    latestClip = latestHighlightClip,
+                    onWatchClip = { clip ->
+                        runCatching {
+                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                setDataAndType(android.net.Uri.parse(clip.uriString), "video/mp4")
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(intent)
+                        }
+                    },
+                    onShareClip = { clip ->
+                        runCatching {
+                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "video/mp4"
+                                putExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri.parse(clip.uriString))
+                                putExtra(android.content.Intent.EXTRA_TEXT, "Armax highlight — Made by promyth 74")
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(android.content.Intent.createChooser(intent, "Share Armax Highlight"))
+                        }
+                    },
                     onPlayAgain = {
                         matchEnded = false
                         matchSummary = null
                         rewardSummary = null
+                        latestHighlightClip = null
+                        highlightBuffer.clear()
                         kills = 0
                         headshots = 0
                         assists = 0
