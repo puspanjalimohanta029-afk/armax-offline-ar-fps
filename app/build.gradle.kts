@@ -139,3 +139,26 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     testImplementation(libs.junit)
 }
+
+val printModelAssetManifest by tasks.registering {
+    group = "verification"
+    description = "Prints every discovered .glb 3D model path under app/src/main/assets/models/"
+    doLast {
+        val modelsDir = file("src/main/assets/models")
+        val glbs = modelsDir.walkTopDown()
+            .filter { it.isFile && it.extension.equals("glb", ignoreCase = true) }
+            .map { it.relativeTo(file("src/main/assets")).path.replace('\\', '/') }
+            .sorted()
+            .toList()
+        logger.lifecycle("=== ARMAX 3D GLB ASSET MANIFEST (${glbs.size} files) ===")
+        glbs.forEach { logger.lifecycle("  [GLB] $it") }
+        if (glbs.isEmpty()) {
+            throw GradleException("CRITICAL: No .glb models found under ${modelsDir.absolutePath}")
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(printModelAssetManifest)
+}
+

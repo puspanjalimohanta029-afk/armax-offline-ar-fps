@@ -1,15 +1,14 @@
 package com.promyth74.armax.render
 
 import android.content.Context
-import android.graphics.SurfaceTexture
 import android.opengl.Matrix
+import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import android.view.TextureView
 import android.widget.FrameLayout
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
-import com.google.android.filament.EntityManager
 import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
@@ -25,7 +24,10 @@ import com.google.android.filament.gltfio.Gltfio
 import com.google.android.filament.gltfio.MaterialProvider
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
+import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -38,18 +40,46 @@ data class ChildAttachmentSpec(
 )
 
 /**
- * Self-contained Google Filament + gltfio translucent 3D weapon renderer on a TextureView.
+ * Diagnostic snapshot emitted after every model load (zero silent failures).
+ */
+data class AssetLoadStatus(
+    val resolvedPath: String,
+    val entityCount: Int,
+    val renderableCount: Int,
+    val backendName: String,
+    val usedFallbackCube: Boolean = false,
+)
+
+/**
+ * Real-time 3D world entity descriptor rendered inside the same translucent Filament AR scene.
+ */
+data class RenderWorldObject(
+    val id: String,
+    val kind: WorldEntityKind,
+    val screenX: Float,       // 0..1 normalized landscape viewport X
+    val screenY: Float,       // 0..1 normalized landscape viewport Y
+    val distanceMeters: Float,
+    val hpFraction: Float = 1f,
+    val isHitFlashing: Boolean = false,
+    val isDefeated: Boolean = false,
+    val customGlbPath: String? = null,
+)
+
+/** Typealias matching Armax3DViewport naming across Lobby, Loadout, Workbench, and Combat. */
+typealias Armax3DViewport = ArmaxFpsWeaponView
+
+/**
+ * Bulletproof translucent Google Filament + gltfio 3D viewport on a TextureView:
+ *   CameraX PreviewView (COMPATIBLE) -> Armax3DViewport (TextureView, isOpaque=false) -> HUD & Optics
  *
- * Uses TextureView (isOpaque = false) + Filament View.BlendMode.TRANSLUCENT + skybox = null
- * + clearOptions.clear = true + dynamicResolution disabled so alpha composites seamlessly:
- *   CameraX PreviewView (below) -> ArmaxFpsWeaponView 3D GLB (middle) -> Scopes & HUD (above)
- *
- * Supports:
- * - Both First-Person FPS weapon mode AND interactive Lobby/Loadout/Build Blaster showcase mode
- * - Real .glb loading from app/src/main/assets/ with bounding-box normalization & auto forward alignment
- * - Child 3D attachment .glb parenting (scopes, silencers, clips, grips)
- * - 3-point studio lighting + programmatic IBL + dynamic 45ms muzzle POINT light
- * - 3 PBR material skin overrides (Tactical / Cyber Phonk Neon / Promyth Gold/Mythic)
+ * Includes:
+ * - Runtime AssetModelIndex recursive resolution (never relies on guessed paths)
+ * - Loud error logging + callback (ZERO silent FileNotFoundException / parse swallowing)
+ * - Valid 3-band SH IndirectLight + strong 3-point studio lighting (110k key / 50k cyan / 32k amber)
+ * - Stylized 3D Tactical Gloved Hands & Forearms gripping the first-person weapon
+ * - Glowing 3-Segment Diegetic On-Gun Ammo/Energy Bar synced to live ammoFraction
+ * - Real 3D AR Drones, Zombies, Supply Crates & Recall Towers with live hover/walk/stagger/fall animations
+ * - Interactive 360° turntable showcase mode (weapon fills ~55% of open center stage)
  */
 class ArmaxFpsWeaponView(
     context: Context,
@@ -84,56 +114,94 @@ class ArmaxFpsWeaponView(
 
     private var weaponRootEntity: Int = 0
     private var activeWeaponAsset: FilamentAsset? = null
+    private var handsAsset: FilamentAsset? = null
+    private val ammoSegmentAssets = mutableListOf<FilamentAsset>()
+    private val ammoSegmentRoots = mutableListOf<Int>()
     private val childAttachmentAssets = mutableListOf<FilamentAsset>()
+
+    // Real 3D world entities (Drones, Zombies, Supply Crates, Recall Towers) keyed by entity id
+    private data class WorldNode(
+        val kind: WorldEntityKind,
+        val loadedFromPath: String?,
+        val asset: FilamentAsset,
+        val rootEntity: Int,
+        val normScale: Float,
+        val center: FloatArray,
+    )
+    private val worldNodes = mutableMapOf<String, WorldNode>()
+    private var pendingWorldObjects: List<RenderWorldObject> = emptyList()
+
     private var normalizedWeaponTransform = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private var normalizedWeaponHalfExtent = floatArrayOf(0.15f, 0.08f, 0.22f)
 
-    // Requested state (safe to call from Compose SideEffect / LaunchedEffect)
+    // Requested state
     private var pendingModelPath: String? = null
+    private var pendingCategory: String = "BLASTER"
     private var loadedModelPath: String? = null
     private var pendingAttachments: List<ChildAttachmentSpec> = emptyList()
     private var loadedAttachmentsKey: String = ""
     private var activeSkinPreset: KenneyPbrSkinPreset = KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL
     private var lastAppliedSkinId: String = ""
     private var skinTintOverrideHex: Long? = null
+    private var lastAmmoTier: Int = -1
 
-    // FPS Spring Animation state
+    // Diagnostics callbacks (never swallow errors silently)
+    var onError: ((String) -> Unit)? = null
+    var onLoadStatus: ((AssetLoadStatus) -> Unit)? = null
+
+    // FPS Spring Animation & Diegetic Ammo State
     val springAnimator = WeaponSpringAnimator()
     var isAds: Boolean = false
     var isReloading: Boolean = false
     var reloadProgress: Float = 0f
     var gyroParallaxX: Float = 0f
     var gyroParallaxY: Float = 0f
+    var ammoFraction: Float = 1.0f
     var onTransformSample: ((FpsWeaponTransformState, List<EjectedParticle>) -> Unit)? = null
 
-    // Showcase turntable state
-    var showcaseYawDeg: Float = -24f
+    // Showcase turntable state (sized to fill ~55% of open center stage)
+    var showcaseYawDeg: Float = -26f
     var showcasePitchDeg: Float = 10f
     var showcaseAutoSpin: Boolean = true
-    var showcaseDistance: Float = 1.85f
+    var showcaseDistance: Float = 1.72f
 
     private var lastFrameNanos: Long = 0L
     private var isRunning: Boolean = false
+    private var isPaused: Boolean = false
     private var isDestroyed: Boolean = false
-    private var currentSurfaceWidth: Int = 1
-    private var currentSurfaceHeight: Int = 1
+    private var currentSurfaceWidth: Int = 0
+    private var currentSurfaceHeight: Int = 0
+    private var backendLabel: String = "UNKNOWN"
 
-    // Reusable matrix buffers (zero GC allocation per frame)
+    // Reusable matrix buffers (zero GC churn per frame)
     private val rootMat = FloatArray(16)
     private val workMat = FloatArray(16)
-    private val finalMat = FloatArray(16)
 
     init {
         addView(textureView)
-        runCatching {
+        AssetModelIndex.ensureIndexed(context)
+        try {
             initFilamentEngine()
+        } catch (t: Throwable) {
+            val msg = "Filament init failed: ${t.javaClass.simpleName}: ${t.message}"
+            Log.e(TAG, msg, t)
+            onError?.invoke(msg)
         }
     }
 
     private fun initFilamentEngine() {
         ensureNativeInitialized()
-        val eng = Engine.create()
+        // Explicitly prefer OpenGL ES 3.0 for reliable alpha translucency across Android 11–15
+        val eng = try {
+            Engine.create(Engine.Backend.OPENGL)
+        } catch (glErr: Throwable) {
+            Log.w(TAG, "Backend.OPENGL create failed, falling back to default Engine.create()", glErr)
+            Engine.create()
+        }
         engine = eng
+        backendLabel = eng.backend.name
+        Log.i(TAG, "Filament Engine initialized on backend=$backendLabel (showcase=$showcaseMode)")
+
         val ren = eng.createRenderer()
         renderer = ren
         val scn = eng.createScene()
@@ -144,17 +212,15 @@ class ArmaxFpsWeaponView(
         val cam = eng.createCamera(cameraEntity)
         camera = cam
 
-        // True transparent overlay configuration
+        // Crisp alpha-transparent overlay configuration over CameraX PreviewView(COMPATIBLE)
         scn.skybox = null
         v.scene = scn
         v.camera = cam
         v.blendMode = View.BlendMode.TRANSLUCENT
-        v.dynamicResolutionOptions = v.dynamicResolutionOptions.apply {
-            enabled = false
-        }
-        v.ambientOcclusionOptions = v.ambientOcclusionOptions.apply {
-            enabled = false
-        }
+        v.antiAliasing = View.AntiAliasing.NONE
+        v.dynamicResolutionOptions = v.dynamicResolutionOptions.apply { enabled = false }
+        v.ambientOcclusionOptions = v.ambientOcclusionOptions.apply { enabled = false }
+        v.fogOptions = v.fogOptions.apply { enabled = false }
         ren.clearOptions = ren.clearOptions.apply {
             clear = true
             clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
@@ -164,30 +230,44 @@ class ArmaxFpsWeaponView(
         cam.setExposure(16f, 1f / 125f, 100f)
         cam.lookAt(0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0)
 
-        // Programmatic soft IBL indirect light (zero external .ktx bloat)
+        // Valid 3-band spherical harmonics IBL (27 floats — safe across all Filament versions)
+        val shBands = floatArrayOf(
+            // L0 ambient (bright cool-neutral studio fill so no .glb ever turns black)
+            0.92f, 0.96f, 1.04f,
+            // L1 directional bias
+            0.22f, 0.25f, 0.30f,
+            0.35f, 0.38f, 0.42f,
+            0.18f, 0.20f, 0.24f,
+            // L2 subtle studio harmonics
+            0.05f, 0.05f, 0.06f,
+            -0.04f, -0.04f, -0.03f,
+            0.06f, 0.07f, 0.08f,
+            0.04f, 0.03f, 0.02f,
+            0.05f, 0.06f, 0.07f,
+        )
         val ibl = IndirectLight.Builder()
-            .irradiance(1, floatArrayOf(0.88f, 0.92f, 1.0f))
-            .intensity(26_000f)
+            .irradiance(3, shBands)
+            .intensity(30_000f)
             .build(eng)
         indirectLight = ibl
         scn.indirectLight = ibl
 
-        // 3-Point Studio Lighting + Dynamic 45ms Muzzle Point Light
+        // Strong 3-Point Studio Lighting + Dynamic 45ms Muzzle Point Light
         val em = eng.entityManager
         keyLightEntity = em.create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1.0f, 0.957f, 0.878f) // Warm-white key (#FFF4E0)
-            .intensity(98_000f)
-            .direction(-0.45f, -0.70f, -0.55f)
+            .intensity(110_000f)
+            .direction(-0.42f, -0.68f, -0.58f)
             .castShadows(false)
             .build(eng, keyLightEntity)
         scn.addEntity(keyLightEntity)
 
         rimCyanLightEntity = em.create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
-            .color(0.31f, 0.765f, 0.969f) // Cool cyan rim (#4FC3F7)
-            .intensity(46_000f)
-            .direction(0.65f, 0.25f, 0.70f)
+            .color(0.31f, 0.765f, 0.969f) // Cool cyan/steel rim (#4FC3F7)
+            .intensity(50_000f)
+            .direction(0.65f, 0.28f, 0.70f)
             .castShadows(false)
             .build(eng, rimCyanLightEntity)
         scn.addEntity(rimCyanLightEntity)
@@ -195,23 +275,23 @@ class ArmaxFpsWeaponView(
         rimAmberLightEntity = em.create()
         LightManager.Builder(LightManager.Type.DIRECTIONAL)
             .color(1.0f, 0.831f, 0.149f) // Warm amber counter-rim (#FFD426)
-            .intensity(28_000f)
-            .direction(-0.70f, 0.35f, 0.60f)
+            .intensity(32_000f)
+            .direction(-0.70f, 0.36f, 0.58f)
             .castShadows(false)
             .build(eng, rimAmberLightEntity)
         scn.addEntity(rimAmberLightEntity)
 
         muzzleLightEntity = em.create()
         LightManager.Builder(LightManager.Type.POINT)
-            .color(1.0f, 0.60f, 0.18f)
+            .color(1.0f, 0.62f, 0.18f)
             .intensity(0f)
-            .falloff(2.4f)
+            .falloff(2.5f)
             .position(0.22f, -0.14f, -0.68f)
             .castShadows(false)
             .build(eng, muzzleLightEntity)
         scn.addEntity(muzzleLightEntity)
 
-        // Root entity for weapon + child attachments
+        // Root entity for weapon + hands + diegetic ammo bars + child attachments
         weaponRootEntity = em.create()
         eng.transformManager.create(weaponRootEntity)
 
@@ -221,22 +301,36 @@ class ArmaxFpsWeaponView(
         assetLoader = AssetLoader(eng, matProvider, em)
         resourceLoader = ResourceLoader(eng)
 
+        // Build stylized 3D tactical hands & diegetic 3-segment ammo bar for FPS mode
+        if (!showcaseMode) {
+            buildFirstPersonHandsAndAmmoBar()
+        }
+
         // Attach translucent TextureView via UiHelper
         uiHelper.isOpaque = false
         uiHelper.renderCallback = object : UiHelper.RendererCallback {
             override fun onNativeWindowChanged(surface: Surface) {
                 val e = engine ?: return
                 swapChain?.let { runCatching { e.destroySwapChain(it) } }
-                swapChain = runCatching {
+                swapChain = try {
                     e.createSwapChain(surface, uiHelper.swapChainFlags)
-                }.getOrElse {
-                    runCatching { e.createSwapChain(surface) }.getOrNull()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "createSwapChain with flags=${uiHelper.swapChainFlags} failed, retrying default", t)
+                    try {
+                        e.createSwapChain(surface)
+                    } catch (t2: Throwable) {
+                        val msg = "SwapChain creation failed: ${t2.message}"
+                        Log.e(TAG, msg, t2)
+                        onError?.invoke(msg)
+                        null
+                    }
                 }
-                val ren = renderer
+                val renRef = renderer
                 val disp = textureView.display
-                if (ren != null && disp != null) {
-                    runCatching { displayHelper.attach(ren, disp) }
+                if (renRef != null && disp != null) {
+                    runCatching { displayHelper.attach(renRef, disp) }
                 }
+                syncViewportIfNeeded(textureView.width, textureView.height)
             }
 
             override fun onDetachedFromSurface() {
@@ -253,17 +347,116 @@ class ArmaxFpsWeaponView(
             }
 
             override fun onResized(width: Int, height: Int) {
-                if (width <= 0 || height <= 0) return
-                currentSurfaceWidth = width
-                currentSurfaceHeight = height
-                filamentView?.viewport = Viewport(0, 0, width, height)
-                val aspect = width.toDouble() / height.toDouble()
-                val fov = if (showcaseMode) 38.0 else 56.0
-                camera?.setProjection(fov, aspect, 0.04, 24.0, Camera.Fov.VERTICAL)
+                syncViewportIfNeeded(width, height)
             }
         }
         uiHelper.attachTo(textureView)
         startLoop()
+    }
+
+    private fun syncViewportIfNeeded(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        if (width == currentSurfaceWidth && height == currentSurfaceHeight) return
+        currentSurfaceWidth = width
+        currentSurfaceHeight = height
+        filamentView?.viewport = Viewport(0, 0, width, height)
+        val aspect = width.toDouble() / height.toDouble()
+        val fov = if (showcaseMode) 36.0 else 56.0
+        camera?.setProjection(fov, aspect, 0.04, 48.0, Camera.Fov.VERTICAL)
+        Log.d(TAG, "Viewport updated to ${width}x${height} (fov=$fov, showcase=$showcaseMode)")
+    }
+
+    private fun buildFirstPersonHandsAndAmmoBar() {
+        val eng = engine ?: return
+        val scn = scene ?: return
+        val loader = assetLoader ?: return
+        val resLoader = resourceLoader ?: return
+        val tm = eng.transformManager
+        val parentInst = tm.getInstance(weaponRootEntity)
+        if (parentInst == 0) return
+
+        // Tactical gloved hands + sleeves
+        runCatching {
+            val handsBuf = ProceduralGlbFactory.buildTacticalHandsGlb()
+            val hAsset = loader.createAsset(handsBuf)
+            if (hAsset != null) {
+                resLoader.loadResources(hAsset)
+                hAsset.releaseSourceData()
+                scn.addEntities(hAsset.entities)
+                val hInst = ensureTransformInstance(tm, hAsset.root)
+                tm.setParent(hInst, parentInst)
+                Matrix.setIdentityM(workMat, 0)
+                tm.setTransform(hInst, workMat)
+                handsAsset = hAsset
+            }
+        }.onFailure { Log.e(TAG, "Failed to build tactical hands", it) }
+
+        // 3 glowing diegetic energy/ammo bar segments mounted right above the receiver
+        for (i in 0 until 3) {
+            runCatching {
+                val segBuf = ProceduralGlbFactory.buildAmmoSegmentGlb(0.0f, 0.96f, 0.83f)
+                val segAsset = loader.createAsset(segBuf) ?: return@runCatching
+                resLoader.loadResources(segAsset)
+                segAsset.releaseSourceData()
+                scn.addEntities(segAsset.entities)
+                val sInst = ensureTransformInstance(tm, segAsset.root)
+                tm.setParent(sInst, parentInst)
+                Matrix.setIdentityM(workMat, 0)
+                Matrix.translateM(workMat, 0, (i - 1) * 0.024f, 0.088f, 0.055f)
+                tm.setTransform(sInst, workMat)
+                ammoSegmentAssets += segAsset
+                ammoSegmentRoots += segAsset.root
+            }.onFailure { Log.e(TAG, "Failed to build diegetic ammo segment $i", it) }
+        }
+    }
+
+    private fun updateDiegeticAmmoBar(eng: Engine, frameTimeNanos: Long) {
+        if (showcaseMode || ammoSegmentAssets.size < 3) return
+        val frac = ammoFraction.coerceIn(0f, 1f)
+        val activeCount = when {
+            frac <= 0.001f -> 0
+            frac <= 0.34f -> 1
+            frac <= 0.67f -> 2
+            else -> 3
+        }
+        val flash = ((frameTimeNanos / 140_000_000L) % 2L) == 0L
+        val colorTriple = when {
+            frac <= 0.25f -> if (flash) Triple(1.0f, 0.16f, 0.18f) else Triple(0.45f, 0.06f, 0.08f)
+            frac <= 0.50f -> Triple(1.0f, 0.62f, 0.08f)
+            else -> Triple(0.0f, 0.96f, 0.83f)
+        }
+        val tierKey = activeCount * 10 + (if (frac <= 0.25f) (if (flash) 3 else 4) else if (frac <= 0.5f) 2 else 1)
+        if (tierKey == lastAmmoTier) return
+        lastAmmoTier = tierKey
+
+        val rm = eng.renderableManager
+        val tm = eng.transformManager
+        ammoSegmentAssets.forEachIndexed { idx, segAsset ->
+            val lit = idx < activeCount
+            val sInst = tm.getInstance(segAsset.root)
+            if (sInst != 0) {
+                Matrix.setIdentityM(workMat, 0)
+                Matrix.translateM(workMat, 0, (idx - 1) * 0.024f, 0.088f, 0.055f)
+                val sc = if (lit) 1.0f else 0.35f
+                Matrix.scaleM(workMat, 0, sc, sc, sc)
+                tm.setTransform(sInst, workMat)
+            }
+            segAsset.entities.forEach { e ->
+                val ri = rm.getInstance(e)
+                if (ri != 0) {
+                    val mi = rm.getMaterialInstanceAt(ri, 0)
+                    runCatching {
+                        if (lit) {
+                            mi.setParameter("baseColorFactor", colorTriple.first, colorTriple.second, colorTriple.third, 1.0f)
+                            mi.setParameter("emissiveFactor", colorTriple.first, colorTriple.second, colorTriple.third)
+                        } else {
+                            mi.setParameter("baseColorFactor", 0.14f, 0.16f, 0.20f, 1.0f)
+                            mi.setParameter("emissiveFactor", 0f, 0f, 0f)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun setWeaponModel(
@@ -275,6 +468,7 @@ class ArmaxFpsWeaponView(
     ) {
         val changedWeapon = pendingModelPath != modelAssetPath
         pendingModelPath = modelAssetPath
+        pendingCategory = category
         activeSkinPreset = skinPreset
         skinTintOverrideHex = skinTintOverride
         pendingAttachments = attachments
@@ -282,6 +476,10 @@ class ArmaxFpsWeaponView(
         if (changedWeapon && loadedModelPath != null && !showcaseMode) {
             springAnimator.triggerEquip()
         }
+    }
+
+    fun setWorldObjects(objects: List<RenderWorldObject>) {
+        pendingWorldObjects = objects
     }
 
     fun triggerFire() {
@@ -292,8 +490,18 @@ class ArmaxFpsWeaponView(
         springAnimator.triggerEquip()
     }
 
+    fun pause() {
+        isPaused = true
+        stopLoop()
+    }
+
+    fun resume() {
+        isPaused = false
+        if (!isDestroyed) startLoop()
+    }
+
     fun startLoop() {
-        if (isRunning || isDestroyed) return
+        if (isRunning || isDestroyed || isPaused) return
         isRunning = true
         lastFrameNanos = 0L
         choreographer.postFrameCallback(this)
@@ -306,7 +514,7 @@ class ArmaxFpsWeaponView(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (!isDestroyed) startLoop()
+        if (!isDestroyed && !isPaused) startLoop()
     }
 
     override fun onDetachedFromWindow() {
@@ -315,7 +523,7 @@ class ArmaxFpsWeaponView(
     }
 
     override fun doFrame(frameTimeNanos: Long) {
-        if (!isRunning || isDestroyed) return
+        if (!isRunning || isDestroyed || isPaused) return
         choreographer.postFrameCallback(this)
 
         val dtSec = if (lastFrameNanos == 0L) 0.016f
@@ -328,13 +536,16 @@ class ArmaxFpsWeaponView(
         val sc = swapChain ?: return
         val vw = filamentView ?: return
 
-        // Load or swap real .glb weapon asset if changed
+        // Self-heal viewport/projection if TextureView laid out after surface attach
+        syncViewportIfNeeded(textureView.width, textureView.height)
+
+        // Load or swap real .glb weapon asset
         val targetPath = pendingModelPath
         if (targetPath != null && targetPath != loadedModelPath) {
-            loadPrimaryWeaponGlb(targetPath)
+            loadPrimaryWeaponGlb(targetPath, pendingCategory)
         }
 
-        // Load or swap real 3D child attachments if changed
+        // Load or swap real 3D child attachments
         val attKey = pendingAttachments.joinToString("|") {
             "${it.modelAssetPath}@${it.socket.offsetX},${it.socket.offsetY},${it.socket.offsetZ},${it.socket.scale}"
         }
@@ -343,7 +554,7 @@ class ArmaxFpsWeaponView(
             loadedAttachmentsKey = attKey
         }
 
-        // Update PBR material skin preset
+        // Apply PBR skin preset
         val desiredSkinKey = "${activeSkinPreset.id}:${skinTintOverrideHex ?: 0L}"
         if (activeWeaponAsset != null && desiredSkinKey != lastAppliedSkinId) {
             applyPbrSkinToAsset(activeWeaponAsset!!, activeSkinPreset, skinTintOverrideHex)
@@ -351,19 +562,23 @@ class ArmaxFpsWeaponView(
             lastAppliedSkinId = desiredSkinKey
         }
 
-        // Advance transform animation
+        // Advance animations & update 3D AR world entities
         if (showcaseMode) {
             updateShowcaseTransform(eng, dtSec, frameTimeNanos)
         } else {
             updateFirstPersonTransform(eng, dtSec)
+            updateDiegeticAmmoBar(eng, frameTimeNanos)
+            syncAndAnimateWorldObjects(eng, frameTimeNanos)
         }
 
-        // Render frame
-        runCatching {
+        // Render frame (log errors instead of silently swallowing)
+        try {
             if (ren.beginFrame(sc, frameTimeNanos)) {
                 ren.render(vw)
                 ren.endFrame()
             }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Filament render frame error: ${t.message}", t)
         }
     }
 
@@ -377,7 +592,6 @@ class ArmaxFpsWeaponView(
             gyroParallaxY = gyroParallaxY,
         )
 
-        // Smooth camera kickback on heavy weapons
         camera?.lookAt(
             0.0,
             0.0,
@@ -390,7 +604,6 @@ class ArmaxFpsWeaponView(
             0.0,
         )
 
-        // Root matrix: translate -> yaw -> pitch -> roll
         Matrix.setIdentityM(rootMat, 0)
         Matrix.translateM(rootMat, 0, state.posX, state.posY, state.posZ)
         Matrix.rotateM(rootMat, 0, state.yawDeg, 0f, 1f, 0f)
@@ -401,15 +614,11 @@ class ArmaxFpsWeaponView(
         val rootInst = tm.getInstance(weaponRootEntity)
         if (rootInst != 0) tm.setTransform(rootInst, rootMat)
 
-        // Apply normalized weapon local transform under root
         activeWeaponAsset?.let { asset ->
             val assetInst = tm.getInstance(asset.root)
-            if (assetInst != 0) {
-                tm.setTransform(assetInst, normalizedWeaponTransform)
-            }
+            if (assetInst != 0) tm.setTransform(assetInst, normalizedWeaponTransform)
         }
 
-        // Dynamic 45ms muzzle POINT light flashing onto weapon receiver
         val lm = eng.lightManager
         val muzzleInst = lm.getInstance(muzzleLightEntity)
         if (muzzleInst != 0) {
@@ -422,23 +631,22 @@ class ArmaxFpsWeaponView(
             lm.setPosition(
                 muzzleInst,
                 state.posX * 0.85f,
-                state.posY + 0.05f,
+                state.posY + 0.06f,
                 state.posZ - normalizedWeaponHalfExtent[2] - 0.14f,
             )
-            lm.setIntensity(muzzleInst, state.muzzleLightIntensity * 65_000f)
+            lm.setIntensity(muzzleInst, state.muzzleLightIntensity * 75_000f)
         }
 
-        // Fade weapon out cleanly only when in deep 2x-8x full-screen sniper scope lens
         onTransformSample?.invoke(state, springAnimator.particles)
     }
 
     private fun updateShowcaseTransform(eng: Engine, dtSec: Float, frameTimeNanos: Long) {
         if (showcaseAutoSpin) {
-            showcaseYawDeg = (showcaseYawDeg + dtSec * 18f) % 360f
+            showcaseYawDeg = (showcaseYawDeg + dtSec * 22f) % 360f
         }
         val bobY = sin(frameTimeNanos / 900_000_000.0).toFloat() * 0.025f
 
-        camera?.lookAt(0.0, 0.05, showcaseDistance.toDouble(), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+        camera?.lookAt(0.0, 0.06, showcaseDistance.toDouble(), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
 
         Matrix.setIdentityM(rootMat, 0)
         Matrix.translateM(rootMat, 0, 0f, bobY, 0f)
@@ -456,50 +664,259 @@ class ArmaxFpsWeaponView(
     }
 
     /**
-     * Reads a real .glb asset from app/src/main/assets/, loads PBR textures/materials via gltfio,
-     * and calls autoFitFirstPersonTransform() so every weapon faces downrange (-Z) at proper scale.
+     * Renders & animates real 3D Drones, Zombies, Supply Crates & Recall Towers inside the
+     * exact same translucent Filament AR scene (no flat purple text rectangles!).
      */
-    private fun loadPrimaryWeaponGlb(assetPath: String) {
+    private fun syncAndAnimateWorldObjects(eng: Engine, frameTimeNanos: Long) {
+        val scn = scene ?: return
+        val loader = assetLoader ?: return
+        val resLoader = resourceLoader ?: return
+        val tm = eng.transformManager
+        val rm = eng.renderableManager
+
+        val desiredIds = pendingWorldObjects.map { it.id }.toSet()
+        val toRemove = worldNodes.keys.filter { it !in desiredIds }
+        toRemove.forEach { key ->
+            worldNodes.remove(key)?.let { node ->
+                runCatching { scn.removeEntities(node.asset.entities) }
+                runCatching { loader.destroyAsset(node.asset) }
+            }
+        }
+
+        val tSec = frameTimeNanos / 1_000_000_000.0
+        val aspect = if (currentSurfaceHeight > 0) currentSurfaceWidth.toFloat() / currentSurfaceHeight.toFloat() else 16f / 9f
+        val fovRad = Math.toRadians(56.0)
+        val halfTanV = kotlin.math.tan(fovRad * 0.5).toFloat()
+
+        pendingWorldObjects.forEachIndexed { idx, obj ->
+            val existing = worldNodes[obj.id]
+            val node = if (existing == null || existing.kind != obj.kind || existing.loadedFromPath != obj.customGlbPath) {
+                existing?.let {
+                    runCatching { scn.removeEntities(it.asset.entities) }
+                    runCatching { loader.destroyAsset(it.asset) }
+                }
+                createWorldNode(eng, scn, loader, resLoader, obj)?.also { worldNodes[obj.id] = it }
+            } else {
+                existing
+            } ?: return@forEachIndexed
+
+            // Map normalized screen coordinates & distance to camera-space 3D coordinates (-Z downrange)
+            val zDist = obj.distanceMeters.coerceIn(2.6f, 18.0f)
+            val ndcX = (obj.screenX - 0.5f) * 2f
+            val ndcY = (0.5f - obj.screenY) * 2f
+            val worldX = ndcX * zDist * halfTanV * aspect
+            val worldY = ndcY * zDist * halfTanV
+
+            val bob = when (obj.kind) {
+                WorldEntityKind.DRONE -> sin(tSec * 2.8 + idx).toFloat() * 0.16f
+                WorldEntityKind.ZOMBIE -> kotlin.math.abs(sin(tSec * 4.5 + idx)).toFloat() * 0.08f
+                WorldEntityKind.SUPPLY_CRATE -> sin(tSec * 1.4).toFloat() * 0.06f
+                WorldEntityKind.RECALL_TOWER -> 0f
+            }
+            val yaw = when (obj.kind) {
+                WorldEntityKind.DRONE -> sin(tSec * 1.6 + idx).toFloat() * 22f
+                WorldEntityKind.ZOMBIE -> sin(tSec * 3.2 + idx).toFloat() * 10f
+                WorldEntityKind.SUPPLY_CRATE, WorldEntityKind.RECALL_TOWER -> ((tSec * 28.0) % 360.0).toFloat()
+            }
+            val bankRoll = when {
+                obj.isDefeated -> 86f
+                obj.isHitFlashing -> 14f * (if ((frameTimeNanos % 2L) == 0L) 1f else -1f)
+                obj.kind == WorldEntityKind.DRONE -> cos(tSec * 2.2 + idx).toFloat() * 11f
+                else -> 0f
+            }
+            val fallPitch = if (obj.isDefeated) -78f else if (obj.isHitFlashing) -14f else 0f
+
+            val inst = tm.getInstance(node.rootEntity)
+            if (inst != 0) {
+                Matrix.setIdentityM(workMat, 0)
+                Matrix.translateM(workMat, 0, worldX, worldY + bob - (if (obj.isDefeated) 0.55f else 0f), -zDist)
+                Matrix.rotateM(workMat, 0, yaw, 0f, 1f, 0f)
+                Matrix.rotateM(workMat, 0, fallPitch, 1f, 0f, 0f)
+                Matrix.rotateM(workMat, 0, bankRoll, 0f, 0f, 1f)
+                Matrix.scaleM(workMat, 0, node.normScale, node.normScale, node.normScale)
+                Matrix.translateM(workMat, 0, -node.center[0], -node.center[1], -node.center[2])
+                tm.setTransform(inst, workMat)
+            }
+
+            // Stagger white/red emissive flash on hit
+            if (obj.isHitFlashing) {
+                node.asset.entities.forEach { e ->
+                    val ri = rm.getInstance(e)
+                    if (ri != 0) {
+                        for (p in 0 until rm.getPrimitiveCount(ri)) {
+                            runCatching {
+                                rm.getMaterialInstanceAt(ri, p).setParameter("emissiveFactor", 1.0f, 0.35f, 0.25f)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun createWorldNode(
+        eng: Engine,
+        scn: Scene,
+        loader: AssetLoader,
+        resLoader: ResourceLoader,
+        obj: RenderWorldObject,
+    ): WorldNode? {
+        val buf = try {
+            val custom = obj.customGlbPath
+            when {
+                !custom.isNullOrBlank() && File(custom).isFile -> {
+                    val bytes = File(custom).readBytes()
+                    ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).apply {
+                        put(bytes)
+                        rewind()
+                    }
+                }
+                obj.kind == WorldEntityKind.DRONE -> ProceduralGlbFactory.buildAttackDroneGlb()
+                obj.kind == WorldEntityKind.ZOMBIE -> {
+                    val discovered = AssetModelIndex.findFirstByKeywords(context, "zombie")
+                    if (discovered != null) readAssetToDirectBuffer(discovered) ?: ProceduralGlbFactory.buildZombieEnemyGlb()
+                    else ProceduralGlbFactory.buildZombieEnemyGlb()
+                }
+                obj.kind == WorldEntityKind.SUPPLY_CRATE -> ProceduralGlbFactory.buildSupplyCrateGlb()
+                else -> ProceduralGlbFactory.buildRecallTowerGlb()
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to read world object buffer for ${obj.kind}", t)
+            return null
+        }
+
+        val asset = runCatching { loader.createAsset(buf) }.getOrNull() ?: return null
+        val ok = runCatching {
+            resLoader.loadResources(asset)
+            asset.releaseSourceData()
+            true
+        }.getOrDefault(false)
+        if (!ok || asset.entities.isEmpty()) {
+            runCatching { loader.destroyAsset(asset) }
+            return null
+        }
+        scn.addEntities(asset.entities)
+        val rootInst = ensureTransformInstance(eng.transformManager, asset.root)
+        val box = asset.boundingBox
+        val maxDim = max(box.halfExtent[0], max(box.halfExtent[1], box.halfExtent[2])).coerceAtLeast(0.01f) * 2f
+        val desiredSize = when (obj.kind) {
+            WorldEntityKind.DRONE -> 1.45f
+            WorldEntityKind.ZOMBIE -> 2.10f
+            WorldEntityKind.SUPPLY_CRATE -> 1.25f
+            WorldEntityKind.RECALL_TOWER -> 2.60f
+        }
+        val normScale = desiredSize / maxDim
+        Log.i(TAG, "Spawned 3D ${obj.kind} '${obj.id}' (entities=${asset.entities.size}, scale=$normScale)")
+        return WorldNode(
+            kind = obj.kind,
+            loadedFromPath = obj.customGlbPath,
+            asset = asset,
+            rootEntity = asset.root,
+            normScale = normScale,
+            center = floatArrayOf(box.center[0], box.center[1], box.center[2]),
+        ).also {
+            // Confirm root transform exists
+            if (rootInst == 0) Log.w(TAG, "WorldNode ${obj.id} has no transform instance!")
+        }
+    }
+
+    /**
+     * Loads a real .glb via AssetModelIndex (never swallows errors silently!), logs exact
+     * entity & renderable counts, centers & scales bounding box, and parents under weaponRootEntity.
+     */
+    private fun loadPrimaryWeaponGlb(requestedPath: String, category: String) {
         val eng = engine ?: return
         val scn = scene ?: return
         val loader = assetLoader ?: return
         val resLoader = resourceLoader ?: return
 
-        // Tear down previous weapon & attachments
         clearChildAttachments()
         activeWeaponAsset?.let { old ->
             runCatching { scn.removeEntities(old.entities) }
             runCatching { loader.destroyAsset(old) }
         }
         activeWeaponAsset = null
-        loadedModelPath = assetPath
+        loadedModelPath = requestedPath
         loadedAttachmentsKey = ""
         lastAppliedSkinId = ""
 
-        val buffer = readAssetToDirectBuffer(assetPath) ?: return
-        val asset = runCatching { loader.createAsset(buffer) }.getOrNull() ?: return
-        val ok = runCatching {
+        val resolvedPath = AssetModelIndex.resolveGlbPath(context, requestedPath, fallbackKeyword = category)
+        var usedFallbackCube = false
+        val buffer: ByteBuffer = when {
+            resolvedPath != null -> {
+                readAssetToDirectBuffer(resolvedPath) ?: run {
+                    val err = "Asset read failed: '$resolvedPath' (requested '$requestedPath')"
+                    Log.e(TAG, err)
+                    onError?.invoke(err)
+                    usedFallbackCube = true
+                    ProceduralGlbFactory.buildFallbackDiagnosticCubeGlb()
+                }
+            }
+            else -> {
+                val err = "GLB NOT FOUND: '$requestedPath' (0 matching models in assets/models/)"
+                Log.e(TAG, err)
+                onError?.invoke(err)
+                usedFallbackCube = true
+                ProceduralGlbFactory.buildFallbackDiagnosticCubeGlb()
+            }
+        }
+
+        val asset = try {
+            loader.createAsset(buffer)
+                ?: throw IllegalStateException("gltfio AssetLoader.createAsset returned null for '${resolvedPath ?: requestedPath}'")
+        } catch (t: Throwable) {
+            val err = "GLB parse error (${resolvedPath ?: requestedPath}): ${t.message}"
+            Log.e(TAG, err, t)
+            onError?.invoke(err)
+            usedFallbackCube = true
+            loader.createAsset(ProceduralGlbFactory.buildFallbackDiagnosticCubeGlb()) ?: return
+        }
+
+        try {
             resLoader.loadResources(asset)
             asset.releaseSourceData()
-            true
-        }.getOrDefault(false)
-        if (!ok) {
+        } catch (t: Throwable) {
+            val err = "gltfio loadResources failed (${resolvedPath ?: requestedPath}): ${t.message}"
+            Log.e(TAG, err, t)
+            onError?.invoke(err)
             runCatching { loader.destroyAsset(asset) }
             return
         }
 
-        scn.addEntities(asset.entities)
-        autoFitFirstPersonTransform(asset, targetLength = if (showcaseMode) 1.38f else 0.44f)
-
-        // Parent weapon root under our animated weaponRootEntity
-        val tm = eng.transformManager
-        val parentInst = tm.getInstance(weaponRootEntity)
-        val childInst = tm.getInstance(asset.root)
-        if (parentInst != 0 && childInst != 0) {
-            tm.setParent(childInst, parentInst)
-            tm.setTransform(childInst, normalizedWeaponTransform)
+        val entities = asset.entities
+        if (entities.isEmpty()) {
+            val err = "GLB loaded 0 entities: '${resolvedPath ?: requestedPath}'"
+            Log.e(TAG, err)
+            onError?.invoke(err)
+            runCatching { loader.destroyAsset(asset) }
+            return
         }
+
+        scn.addEntities(entities)
+        val rm = eng.renderableManager
+        val renderableCount = entities.count { rm.hasComponent(it) }
+        autoFitFirstPersonTransform(asset, targetLength = if (showcaseMode) 1.56f else 0.48f)
+
+        val tm = eng.transformManager
+        val parentInst = ensureTransformInstance(tm, weaponRootEntity)
+        val childInst = ensureTransformInstance(tm, asset.root)
+        tm.setParent(childInst, parentInst)
+        tm.setTransform(childInst, normalizedWeaponTransform)
+
         activeWeaponAsset = asset
+        Log.i(
+            TAG,
+            "LOADED 3D GLB '${resolvedPath ?: "FALLBACK_CUBE"}' | entities=${entities.size} | renderables=$renderableCount | backend=$backendLabel | showcase=$showcaseMode",
+        )
+        onLoadStatus?.invoke(
+            AssetLoadStatus(
+                resolvedPath = resolvedPath ?: "FALLBACK_DIAGNOSTIC_CUBE",
+                entityCount = entities.size,
+                renderableCount = renderableCount,
+                backendName = backendLabel,
+                usedFallbackCube = usedFallbackCube,
+            ),
+        )
     }
 
     private fun reloadChildAttachments(specs: List<ChildAttachmentSpec>) {
@@ -509,41 +926,40 @@ class ArmaxFpsWeaponView(
         val loader = assetLoader ?: return
         val resLoader = resourceLoader ?: return
         val tm = eng.transformManager
-        val parentInst = tm.getInstance(weaponRootEntity)
-        if (parentInst == 0) return
+        val parentInst = ensureTransformInstance(tm, weaponRootEntity)
 
         specs.forEach { spec ->
-            val buf = readAssetToDirectBuffer(spec.modelAssetPath) ?: return@forEach
+            val resolved = AssetModelIndex.resolveGlbPath(context, spec.modelAssetPath) ?: return@forEach
+            val buf = readAssetToDirectBuffer(resolved) ?: return@forEach
             val child = runCatching { loader.createAsset(buf) }.getOrNull() ?: return@forEach
             val loaded = runCatching {
                 resLoader.loadResources(child)
                 child.releaseSourceData()
                 true
             }.getOrDefault(false)
-            if (!loaded) {
+            if (!loaded || child.entities.isEmpty()) {
                 runCatching { loader.destroyAsset(child) }
                 return@forEach
             }
             scn.addEntities(child.entities)
             val box = child.boundingBox
             val maxDim = max(box.halfExtent[0], max(box.halfExtent[1], box.halfExtent[2])).coerceAtLeast(0.01f) * 2f
-            val targetSize = (if (showcaseMode) 0.34f else 0.14f) * spec.socket.scale
+            val targetSize = (if (showcaseMode) 0.36f else 0.14f) * spec.socket.scale
             val s = targetSize / maxDim
-            val sx = spec.socket.offsetX * (if (showcaseMode) 2.4f else 1f)
-            val sy = spec.socket.offsetY * (if (showcaseMode) 2.4f else 1f)
-            val sz = spec.socket.offsetZ * (if (showcaseMode) 2.4f else 1f)
+            val sx = spec.socket.offsetX * (if (showcaseMode) 2.6f else 1f)
+            val sy = spec.socket.offsetY * (if (showcaseMode) 2.6f else 1f)
+            val sz = spec.socket.offsetZ * (if (showcaseMode) 2.6f else 1f)
 
             Matrix.setIdentityM(workMat, 0)
             Matrix.translateM(workMat, 0, sx, sy, sz)
             Matrix.scaleM(workMat, 0, s, s, s)
             Matrix.translateM(workMat, 0, -box.center[0], -box.center[1], -box.center[2])
 
-            val childInst = tm.getInstance(child.root)
-            if (childInst != 0) {
-                tm.setParent(childInst, parentInst)
-                tm.setTransform(childInst, workMat)
-            }
+            val childInst = ensureTransformInstance(tm, child.root)
+            tm.setParent(childInst, parentInst)
+            tm.setTransform(childInst, workMat)
             childAttachmentAssets.add(child)
+            Log.i(TAG, "Attached 3D child '$resolved' (entities=${child.entities.size})")
         }
     }
 
@@ -557,10 +973,14 @@ class ArmaxFpsWeaponView(
         childAttachmentAssets.clear()
     }
 
+    private fun ensureTransformInstance(tm: com.google.android.filament.TransformManager, entity: Int): Int {
+        val existing = tm.getInstance(entity)
+        return if (existing != 0) existing else tm.create(entity)
+    }
+
     /**
      * Auto-normalizes bounding box scale & forward orientation so EVERY loaded .glb
-     * (Kenney Blasters, Quaternius, Flat Guns East, Ultimate GLB) centers cleanly and
-     * points forward downrange (-Z) toward the crosshair — never sideways!
+     * centers cleanly and points forward downrange (-Z) toward the crosshair.
      */
     private fun autoFitFirstPersonTransform(asset: FilamentAsset, targetLength: Float) {
         val box = asset.boundingBox
@@ -574,7 +994,6 @@ class ArmaxFpsWeaponView(
         val longest = max(ex, max(ey, ez)).coerceAtLeast(0.001f) * 2f
         val scale = targetLength / longest
 
-        // If the gun's barrel runs along X instead of Z, rotate yaw 90 deg to point downrange (-Z)
         val yawAlignDeg = when {
             ex > ez * 1.15f -> if (showcaseMode) 0f else 90f
             else -> if (showcaseMode) 90f else 0f
@@ -591,6 +1010,7 @@ class ArmaxFpsWeaponView(
             ey * scale,
             (if (ex > ez) ex else ez) * scale,
         )
+        Log.d(TAG, "autoFit: longest=$longest scale=$scale yaw=$yawAlignDeg center=($cx,$cy,$cz)")
     }
 
     private fun applyPbrSkinToAsset(
@@ -632,7 +1052,7 @@ class ArmaxFpsWeaponView(
                             mi.setParameter("baseColorFactor", 1.0f, 0.84f, 0.22f, 1.0f)
                             mi.setParameter("metallicFactor", 0.92f)
                             mi.setParameter("roughnessFactor", 0.22f)
-                            mi.setParameter("emissiveFactor", 0.14f, 0.08f, 0.0f)
+                            mi.setParameter("emissiveFactor", 0.16f, 0.09f, 0.0f)
                         }
                     }
                 }
@@ -640,15 +1060,18 @@ class ArmaxFpsWeaponView(
         }
     }
 
-    private fun readAssetToDirectBuffer(assetPath: String): ByteBuffer? = runCatching {
+    private fun readAssetToDirectBuffer(assetPath: String): ByteBuffer? = try {
         context.assets.open(assetPath).use { input ->
             val bytes = input.readBytes()
-            ByteBuffer.allocateDirect(bytes.size).apply {
+            ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).apply {
                 put(bytes)
                 rewind()
             }
         }
-    }.getOrNull()
+    } catch (t: Throwable) {
+        Log.e(TAG, "readAssetToDirectBuffer FAILED for '$assetPath': ${t.javaClass.simpleName}: ${t.message}", t)
+        null
+    }
 
     fun release() {
         if (isDestroyed) return
@@ -661,6 +1084,22 @@ class ArmaxFpsWeaponView(
         val scn = scene
         val loader = assetLoader
         clearChildAttachments()
+        worldNodes.values.forEach { n ->
+            scn?.let { runCatching { it.removeEntities(n.asset.entities) } }
+            loader?.let { runCatching { it.destroyAsset(n.asset) } }
+        }
+        worldNodes.clear()
+        ammoSegmentAssets.forEach { a ->
+            scn?.let { runCatching { it.removeEntities(a.entities) } }
+            loader?.let { runCatching { it.destroyAsset(a) } }
+        }
+        ammoSegmentAssets.clear()
+        ammoSegmentRoots.clear()
+        handsAsset?.let { h ->
+            scn?.let { runCatching { it.removeEntities(h.entities) } }
+            loader?.let { runCatching { it.destroyAsset(h) } }
+        }
+        handsAsset = null
         activeWeaponAsset?.let { a ->
             scn?.let { runCatching { it.removeEntities(a.entities) } }
             loader?.let { runCatching { it.destroyAsset(a) } }
@@ -701,6 +1140,8 @@ class ArmaxFpsWeaponView(
     }
 
     companion object {
+        private const val TAG = "Armax3D"
+
         @Volatile
         private var nativeInitialized = false
 

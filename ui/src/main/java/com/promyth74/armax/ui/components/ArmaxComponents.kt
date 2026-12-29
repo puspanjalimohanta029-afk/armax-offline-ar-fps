@@ -237,8 +237,25 @@ fun BlasterShowcaseStage(
             )
         }
 
-        // REAL 3D Filament + gltfio Weapon Mesh (TextureView, translucent, centered, unclipped)
+        // REAL 3D Filament + gltfio Weapon Mesh (TextureView, translucent, centered, unclipped, zero silent failures)
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         var showcaseView by remember { androidx.compose.runtime.mutableStateOf<com.promyth74.armax.render.ArmaxFpsWeaponView?>(null) }
+        var loadError by remember(weapon.modelAssetPath) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        var loadStatus by remember(weapon.modelAssetPath) { androidx.compose.runtime.mutableStateOf<com.promyth74.armax.render.AssetLoadStatus?>(null) }
+
+        androidx.compose.runtime.DisposableEffect(lifecycleOwner, showcaseView) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> showcaseView?.pause()
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> showcaseView?.resume()
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
         androidx.compose.runtime.DisposableEffect(Unit) {
             onDispose {
                 showcaseView?.release()
@@ -256,6 +273,8 @@ fun BlasterShowcaseStage(
             factory = { ctx ->
                 com.promyth74.armax.render.ArmaxFpsWeaponView(ctx, showcaseMode = true).also { view ->
                     showcaseView = view
+                    view.onError = { err -> view.post { loadError = err } }
+                    view.onLoadStatus = { st -> view.post { loadStatus = st } }
                     view.setWeaponModel(
                         modelAssetPath = weapon.modelAssetPath,
                         category = weapon.category,
@@ -281,8 +300,27 @@ fun BlasterShowcaseStage(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 18.dp, bottom = 18.dp),
+                .padding(top = 6.dp, bottom = 10.dp),
         )
+
+        // Loud diagnostic pill ONLY if Filament or GLB loading fails (zero silent failures)
+        loadError?.let { err ->
+            Text(
+                text = "3D ERROR: $err",
+                color = Color.White,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 8.dp, vertical = 22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xD9B71C1C))
+                    .border(1.dp, Color(0xFFFF8A80), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
 
         // Minimal top edge provenance pill (never overlaps the centered 3D weapon)
         Row(
@@ -296,9 +334,12 @@ fun BlasterShowcaseStage(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val resolvedFile = loadStatus?.resolvedPath?.substringAfterLast('/')
+                ?: weapon.modelAssetPath.substringAfterLast('/')
+            val entTag = loadStatus?.let { " · ${it.entityCount}E" } ?: ""
             Text(
-                text = "3D GLB: ${weapon.modelAssetPath.substringAfterLast('/')}",
-                color = rarityTint,
+                text = "3D GLB: $resolvedFile$entTag",
+                color = if (loadStatus?.usedFallbackCube == true) Color(0xFFFF8A80) else rarityTint,
                 fontSize = 7.sp,
                 fontWeight = FontWeight.Black,
                 maxLines = 1,

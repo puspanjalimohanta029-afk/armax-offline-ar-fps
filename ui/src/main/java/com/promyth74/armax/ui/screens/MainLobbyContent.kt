@@ -66,6 +66,7 @@ fun MainLobbyContent(
     equippedWeapon: WeaponModelAsset,
     skinTint: Color?,
     pbrSkin: KenneyPbrSkinPreset = KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
+    attachments: List<com.promyth74.armax.render.ChildAttachmentSpec> = emptyList(),
     onSelectPbrSkin: (KenneyPbrSkinPreset) -> Unit = {},
     wallet: WalletState,
     challenges: List<DailyChallenge>,
@@ -87,12 +88,13 @@ fun MainLobbyContent(
             weapon = equippedWeapon,
             skinTint = skinTint,
             pbrSkin = pbrSkin,
+            attachments = attachments,
             badgeText = "DRAG TO ROTATE 3D",
             modifier = Modifier
                 .align(Alignment.Center)
-                .fillMaxWidth(0.62f)
-                .fillMaxHeight(0.84f)
-                .padding(bottom = 26.dp),
+                .fillMaxWidth(0.68f)
+                .fillMaxHeight(0.88f)
+                .padding(bottom = 24.dp),
         )
 
         // Subtle weapon name + 3 PBR skin pills floating cleanly BELOW the open 3D weapon

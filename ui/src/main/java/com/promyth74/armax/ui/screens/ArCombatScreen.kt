@@ -1166,6 +1166,70 @@ fun ArCombatScreen(
             0f
         }
 
+        var engine3dError by remember { mutableStateOf<String?>(null) }
+        val calibratedHeadingFor3d = ((sensorState.azimuthDeg - settings.calibratedCompassOffsetDeg) + 360f) % 360f
+        val customZombieGlb = settings.customModels[com.promyth74.armax.core.CustomModelSlot.ZOMBIE.name]?.filePath
+        val customDroneGlb = settings.customModels[com.promyth74.armax.core.CustomModelSlot.DRONE.name]?.filePath
+
+        val liveWorldObjects = remember(calibratedHeadingFor3d, mode, activeDrones, activeZombies, customZombieGlb, customDroneGlb) {
+            when (mode) {
+                GameMode.SOLO_DRONES -> activeDrones.mapIndexed { idx, d ->
+                    val sx = (0.28f + idx * 0.22f).coerceIn(0.18f, 0.82f)
+                    com.promyth74.armax.render.RenderWorldObject(
+                        id = d.id,
+                        kind = com.promyth74.armax.render.WorldEntityKind.DRONE,
+                        screenX = sx,
+                        screenY = d.elevationNorm.coerceIn(0.22f, 0.48f),
+                        distanceMeters = d.distanceMeters,
+                        hpFraction = (d.hp.toFloat() / d.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f),
+                        isDefeated = d.isDefeated,
+                        customGlbPath = customDroneGlb,
+                    )
+                }
+                GameMode.ZOMBIE_WAVE -> activeZombies.mapIndexed { idx, z ->
+                    val sx = (0.26f + idx * 0.24f).coerceIn(0.18f, 0.82f)
+                    com.promyth74.armax.render.RenderWorldObject(
+                        id = z.id,
+                        kind = com.promyth74.armax.render.WorldEntityKind.ZOMBIE,
+                        screenX = sx,
+                        screenY = 0.56f,
+                        distanceMeters = z.distanceMeters,
+                        hpFraction = (z.hp.toFloat() / z.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f),
+                        isDefeated = z.isDefeated,
+                        customGlbPath = customZombieGlb,
+                    )
+                }
+                else -> com.promyth74.armax.render.ArCoreBridge.starterWorldEntities.mapNotNull { ent ->
+                    val proj = com.promyth74.armax.render.ArCoreBridge.projectEntityToViewport(ent, calibratedHeadingFor3d)
+                    if (!proj.visible) null
+                    else com.promyth74.armax.render.RenderWorldObject(
+                        id = ent.id,
+                        kind = ent.kind,
+                        screenX = proj.screenX,
+                        screenY = proj.screenY,
+                        distanceMeters = ent.distanceMeters,
+                        hpFraction = 1f,
+                        customGlbPath = when (ent.kind) {
+                            com.promyth74.armax.render.WorldEntityKind.ZOMBIE -> customZombieGlb
+                            com.promyth74.armax.render.WorldEntityKind.DRONE -> customDroneGlb
+                            else -> null
+                        },
+                    )
+                }
+            }
+        }
+
+        DisposableEffect(lifecycleOwner, fpsWeaponView) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> fpsWeaponView?.pause()
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> fpsWeaponView?.resume()
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
         DisposableEffect(Unit) {
             onDispose {
                 fpsWeaponView?.release()
@@ -1178,6 +1242,7 @@ fun ArCombatScreen(
                 factory = { ctx ->
                     com.promyth74.armax.render.ArmaxFpsWeaponView(ctx, showcaseMode = false).also { view ->
                         fpsWeaponView = view
+                        view.onError = { err -> view.post { engine3dError = err } }
                         view.onTransformSample = { state, particles ->
                             weaponAnimState = state
                             if (particles.isNotEmpty() || ejectedParticles.isNotEmpty()) {
@@ -1204,6 +1269,8 @@ fun ArCombatScreen(
                     view.reloadProgress = fpReloadProgress
                     view.gyroParallaxX = sensorState.parallaxOffsetX
                     view.gyroParallaxY = sensorState.parallaxOffsetY
+                    view.ammoFraction = (ammoInMag.toFloat() / equippedWeapon.magazineSize.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    view.setWorldObjects(if (isAds) emptyList() else liveWorldObjects)
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -1213,6 +1280,24 @@ fun ArCombatScreen(
                         // Stay 100% visible in 1x/1.25x Holo ADS (Light Wars AR); cross-fade out into 2x-8x full-screen optical lens
                         alpha = if (selectedScope.housing == ScopeHousingStyle.SNIPER_SCOPE) (1f - deepScopeBlend) else 1f
                     },
+            )
+        }
+
+        // Visible diagnostic banner ONLY if Filament or GLB loading fails (zero silent failures)
+        engine3dError?.let { err ->
+            Text(
+                text = "3D ENGINE ERROR: $err",
+                color = Color.White,
+                fontFamily = ArmaxFonts.HudChakra,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 112.dp)
+                    .clip(ChamferedTacticalShape(4.dp))
+                    .background(Color(0xE6B71C1C))
+                    .border(1.dp, Color(0xFFFF8A80), ChamferedTacticalShape(4.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
 
@@ -1698,36 +1783,48 @@ fun ArCombatScreen(
             }
         }
 
-        // 4.5 SPATIAL WORLD ANCHORS (ARCore plane anchor OR 3DoF IMU Virtual World fallback)
-        val calibratedHeading = ((sensorState.azimuthDeg - settings.calibratedCompassOffsetDeg) + 360f) % 360f
+        // 4.5 FLOATING OVERHEAD HP BARS above real 3D Filament Drones, Zombies, Supply Crates & Recall Towers
+        val calibratedHeading = calibratedHeadingFor3d
         if (!isAds) {
-            val markers = com.promyth74.armax.render.ArCoreBridge.starterWorldEntities.map {
-                com.promyth74.armax.render.ArCoreBridge.projectEntityToViewport(it, calibratedHeading)
-            }.filter { it.visible }
-            markers.forEach { m ->
-                val tint = Color(m.entity.kind.colorHex)
-                Box(
+            liveWorldObjects.filter { !it.isDefeated }.forEach { obj ->
+                val tint = Color(obj.kind.colorHex)
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset(
-                            x = (m.screenX * 620f).dp,
-                            y = (m.screenY * 320f).dp,
-                        )
-                        .graphicsLayer {
-                            scaleX = m.scale.coerceIn(0.65f, 1.25f)
-                            scaleY = m.scale.coerceIn(0.65f, 1.25f)
-                        }
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .border(1.dp, tint, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                            x = ((obj.screenX * 620f) - 22f).coerceAtLeast(24f).dp,
+                            y = ((obj.screenY * 320f) - 52f).coerceAtLeast(48f).dp,
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = "${m.entity.kind.label} · ${m.entity.distanceMeters.toInt()}m",
-                        color = tint,
+                        text = "${obj.distanceMeters.toInt()}m",
+                        color = BgmiColors.TextPrimary,
+                        fontFamily = ArmaxFonts.HudChakra,
                         fontSize = 7.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(ChamferedTacticalShape(2.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
                     )
+                    if (obj.kind == com.promyth74.armax.render.WorldEntityKind.DRONE || obj.kind == com.promyth74.armax.render.WorldEntityKind.ZOMBIE) {
+                        Box(
+                            modifier = Modifier
+                                .width(44.dp)
+                                .height(4.dp)
+                                .background(Color.Black.copy(alpha = 0.68f))
+                                .border(0.6.dp, Color.White.copy(alpha = 0.35f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(44.dp * obj.hpFraction.coerceIn(0f, 1f))
+                                    .height(4.dp)
+                                    .background(if (obj.hpFraction < 0.35f) Color(0xFFE53935) else tint),
+                            )
+                        }
+                    }
                 }
             }
         }

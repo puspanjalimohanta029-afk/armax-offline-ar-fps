@@ -345,6 +345,7 @@ fun ArmaxLobbyRoot(
                                     equippedWeapon = equippedWeapon,
                                     skinTint = null,
                                     pbrSkin = activePbrSkin,
+                                    attachments = activeBlasterAttachments,
                                     onSelectPbrSkin = { activePbrSkin = it },
                                     wallet = wallet,
                                     challenges = challenges,
