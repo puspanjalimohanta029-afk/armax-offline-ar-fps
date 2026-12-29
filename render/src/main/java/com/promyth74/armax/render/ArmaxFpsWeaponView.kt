@@ -149,7 +149,6 @@ class ArmaxFpsWeaponView(
         v.scene = scn
         v.camera = cam
         v.blendMode = View.BlendMode.TRANSLUCENT
-        v.isShadowingEnabled = false
         v.dynamicResolutionOptions = v.dynamicResolutionOptions.apply {
             enabled = false
         }
@@ -158,7 +157,7 @@ class ArmaxFpsWeaponView(
         }
         ren.clearOptions = ren.clearOptions.apply {
             clear = true
-            clearColor = floatArrayOf(0f, 0f, 0f, 0f)
+            clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
         }
 
         // Camera framing
@@ -229,7 +228,7 @@ class ArmaxFpsWeaponView(
                 val e = engine ?: return
                 swapChain?.let { runCatching { e.destroySwapChain(it) } }
                 swapChain = runCatching {
-                    e.createSwapChain(surface, SwapChain.CONFIG_TRANSPARENT)
+                    e.createSwapChain(surface, uiHelper.swapChainFlags)
                 }.getOrElse {
                     runCatching { e.createSwapChain(surface) }.getOrNull()
                 }
