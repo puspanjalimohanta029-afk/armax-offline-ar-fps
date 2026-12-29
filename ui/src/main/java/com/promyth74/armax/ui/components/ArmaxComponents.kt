@@ -465,8 +465,8 @@ fun SettingsSliderRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     valueLabel: String,
-    onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    onValueChange: (Float) -> Unit,
 ) {
     val palette = LocalArmaxPalette.current
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 3.dp)) {
