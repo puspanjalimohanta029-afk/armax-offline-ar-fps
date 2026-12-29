@@ -126,6 +126,7 @@ fun ArmaxLobbyRoot(
     var squadMode by remember { mutableStateOf(SquadSizeMode.SQUAD) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var showQrStationDialog by remember { mutableStateOf(false) }
     var showCalibrationDialog by remember { mutableStateOf(false) }
     var showDeployDialog by remember { mutableStateOf(false) }
     var lastCrateResult by remember { mutableStateOf<CrateOpenResult?>(null) }
@@ -180,8 +181,30 @@ fun ArmaxLobbyRoot(
                 AppStage.COMBAT -> {
                     ArCombatScreen(
                         mode = selectedMode,
+                        squadMode = squadMode,
                         equippedWeapon = equippedWeapon,
                         settings = settings,
+                        onRecordMatchOutcome = { stats ->
+                            val reward = economyRepo.recordMatchOutcome(
+                                com.promyth74.armax.economy.MatchOutcomeReport(
+                                    modeName = stats.mode.name,
+                                    victory = stats.victory,
+                                    placement = stats.placement,
+                                    kills = stats.kills,
+                                    headshots = stats.headshots,
+                                    assists = stats.assists,
+                                    deaths = stats.deaths,
+                                    revives = stats.revives,
+                                    waveCleared = stats.waveCleared,
+                                ),
+                            )
+                            if (stats.mode == GameMode.SOLO_DRONES && stats.waveCleared > settings.bestDroneWave) {
+                                settingsRepo.saveSettings(settings.copy(bestDroneWave = stats.waveCleared))
+                            } else if (stats.mode == GameMode.ZOMBIE_WAVE && stats.waveCleared > settings.bestZombieWave) {
+                                settingsRepo.saveSettings(settings.copy(bestZombieWave = stats.waveCleared))
+                            }
+                            reward
+                        },
                         onExitToLobby = { stage = AppStage.LOBBY },
                     )
                 }
@@ -418,6 +441,14 @@ fun ArmaxLobbyRoot(
                     },
                     onNotify = showToast,
                     onDismiss = { showQrDialog = false },
+                )
+            }
+
+            // Optional Printable Tactical QR Station Generator (Medkit / Airdrop / Recall Tower)
+            if (showQrStationDialog) {
+                com.promyth74.armax.ui.screens.QrStationGeneratorDialog(
+                    onNotify = showToast,
+                    onDismiss = { showQrStationDialog = false },
                 )
             }
 

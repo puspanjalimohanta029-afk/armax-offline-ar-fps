@@ -64,6 +64,7 @@ fun MainLobbyContent(
     challenges: List<DailyChallenge>,
     onClaimChallenge: (String) -> Unit,
     onOpenQrLan: () -> Unit,
+    onOpenQrStations: () -> Unit = {},
     onOpenCalibration: () -> Unit,
     onOpenBuildBlaster: () -> Unit,
     onStartDeploy: () -> Unit,
@@ -217,6 +218,21 @@ fun MainLobbyContent(
                         fontWeight = FontWeight.Black,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(palette.surfaceElevated)
+                                .border(1.dp, palette.diamondCyan.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+                                .clickable(onClick = onOpenQrStations)
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "QR STN",
+                                color = palette.diamondCyan,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(3.dp))

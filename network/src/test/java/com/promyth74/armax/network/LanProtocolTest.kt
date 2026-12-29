@@ -59,4 +59,16 @@ class LanProtocolTest {
         assertTrue(labels.contains("Drop Incoming!"))
         assertTrue(labels.contains("Regroup!"))
     }
+
+    @Test
+    fun qrStationPayloadRoundTripsAllTypes() {
+        QrStationType.entries.forEach { st ->
+            val raw = QrPairingCodec.encodeStationQr(st, "BR-${st.shortLabel}", st.defaultCooldownSec)
+            val parsed = QrPairingCodec.decodeStationQr(raw)
+            assertNotNull(parsed)
+            assertEquals("ARMAX_STATION", parsed?.type)
+            assertEquals(st.name, parsed?.station)
+            assertEquals(st.defaultCooldownSec, parsed?.cd)
+        }
+    }
 }

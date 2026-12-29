@@ -55,6 +55,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,13 +78,37 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.MultiFormatReader
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.common.HybridBinarizer
 import com.promyth74.armax.core.ArmaxAudioCatalog
 import com.promyth74.armax.core.ArmaxHapticsEngine
 import com.promyth74.armax.core.ArmaxSettings
 import com.promyth74.armax.core.GameMode
 import com.promyth74.armax.core.HapticProfile
+import com.promyth74.armax.core.SquadSizeMode
 import com.promyth74.armax.core.TeamColor
 import com.promyth74.armax.core.WeaponModelAsset
+import com.promyth74.armax.economy.MatchRewardSummary
+import com.promyth74.armax.gameplay.BrLootCatalog
+import com.promyth74.armax.gameplay.BrLootItem
+import com.promyth74.armax.gameplay.BrSafeZoneEngine
+import com.promyth74.armax.gameplay.CancelHealReason
+import com.promyth74.armax.gameplay.CombatRules
+import com.promyth74.armax.gameplay.CombatantVitals
+import com.promyth74.armax.gameplay.DroneWaveEngine
+import com.promyth74.armax.gameplay.HealingCastState
+import com.promyth74.armax.gameplay.HealingItem
+import com.promyth74.armax.gameplay.LeaderboardEntry
+import com.promyth74.armax.gameplay.MatchSummaryStats
+import com.promyth74.armax.gameplay.PveDroneEntity
+import com.promyth74.armax.gameplay.PveZombieEntity
+import com.promyth74.armax.gameplay.QrStationTracker
+import com.promyth74.armax.gameplay.TagCardEvent
+import com.promyth74.armax.gameplay.ZombieWaveEngine
+import com.promyth74.armax.network.QrPairingCodec
+import com.promyth74.armax.network.QrStationType
 import com.promyth74.armax.radar.DamageDirectionCalculator
 import com.promyth74.armax.ui.theme.LocalArmaxPalette
 import com.promyth74.armax.vision.ArmaxCameraController
@@ -99,6 +124,7 @@ import com.promyth74.armax.vision.ScopeZoomTier
 import com.promyth74.armax.vision.TeamColorClassifier
 import com.promyth74.armax.vision.ThermalModeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -130,10 +156,10 @@ private data class DamageIndicator(
  * Full landscape markerless AR combat viewport combining:
  * - CameraX 720p (1280x720) with hybrid hardware + digital crop zoom
  * - Offline MediaPipe Pose Landmarker (pose_landmarker_lite.task) + OPPO F11 15/30 FPS Thermal Saver
- * - Headshot (2.25x), Torso (1.0x), Limbs (0.75x) hitboxes + 0.6s hit-stun
- * - HSV 5x5 torso team jersey friendly-fire blocker ("FRIENDLY FIRE BLOCKED" shield)
- * - Light Wars AR + BGMI Holographic Optics (1x / 1.25x / 2x / 3x / 4x / 6x / 8x) with gyro parallax & Hold Breath sway
- * - Custom Canvas HUD: recoil bloom crosshair, hit markers, headshot skull, laser beams, muzzle flash, damage numbers, kill feed & red directional arrows
+ * - Complete Game Modes: FFA, TDM, BR (shrinking zone + loot/airdrop), PvE Drones & Boss, Zombie Waves
+ * - BGMI/Free Fire Healing Wheel (Bandage/Medkit/Energy Drink/Shield), DBNO Knock, 5s Revive, 10s Recall
+ * - Optional physical QR Tactical Station scanner (PvP stays 100% markerless)
+ * - Post-match Victory/MVP Leaderboard wired directly to offline Room DB rewards
  */
 @Composable
 fun ArCombatScreen(
@@ -141,11 +167,14 @@ fun ArCombatScreen(
     equippedWeapon: WeaponModelAsset,
     settings: ArmaxSettings,
     onExitToLobby: () -> Unit,
+    squadMode: SquadSizeMode = SquadSizeMode.SQUAD,
+    onRecordMatchOutcome: (suspend (MatchSummaryStats) -> MatchRewardSummary)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val palette = LocalArmaxPalette.current
+    val scope = rememberCoroutineScope()
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -162,6 +191,50 @@ fun ArCombatScreen(
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
+
+    // Match Loop & Survival State
+    var showSafetyBanner by remember { mutableStateOf(settings.safetyBoundaryAlerts) }
+    var vitals by remember { mutableStateOf(CombatantVitals(hp = 100, shield = 50, boost = 0)) }
+    var activeHealCast by remember { mutableStateOf<HealingCastState?>(null) }
+    var showHealWheel by remember { mutableStateOf(false) }
+    var isReviving by remember { mutableStateOf(false) }
+    var reviveProgress by remember { mutableFloatStateOf(0f) }
+    var recallChannelMs by remember { mutableLongStateOf(0L) }
+    var activeTagCard by remember { mutableStateOf<TagCardEvent?>(null) }
+
+    var kills by remember { mutableIntStateOf(0) }
+    var headshots by remember { mutableIntStateOf(0) }
+    var assists by remember { mutableIntStateOf(0) }
+    var deaths by remember { mutableIntStateOf(0) }
+    var damageDealt by remember { mutableIntStateOf(0) }
+    var revives by remember { mutableIntStateOf(0) }
+    var redScore by remember { mutableIntStateOf(0) }
+    var blueScore by remember { mutableIntStateOf(0) }
+    var matchSecondsLeft by remember { mutableIntStateOf(settings.matchTimerSeconds) }
+    var respawnCountdownSec by remember { mutableIntStateOf(0) }
+
+    // Battle Royale State
+    val timerOnlyBr = settings.indoorZoneTimerOnly || !settings.gpsRadarEnabled
+    var brZone by remember { mutableStateOf(BrSafeZoneEngine.initialZone(settings.brArenaRadiusMeters, timerOnlyBr)) }
+    var simulatedOutsideZone by remember { mutableStateOf(false) }
+    var activeLootDrop by remember { mutableStateOf<BrLootItem?>(null) }
+    var reserveAmmo by remember { mutableIntStateOf(equippedWeapon.magazineSize * 4) }
+
+    // PvE Drone / Zombie Waves State
+    var currentWave by remember { mutableIntStateOf(1) }
+    var activeDrones by remember { mutableStateOf(if (mode == GameMode.SOLO_DRONES) DroneWaveEngine.spawnWave(1) else emptyList()) }
+    var activeZombies by remember { mutableStateOf(if (mode == GameMode.ZOMBIE_WAVE) ZombieWaveEngine.spawnWave(1) else emptyList()) }
+
+    // Match Result & Room DB Rewards
+    var matchEnded by remember { mutableStateOf(false) }
+    var matchSummary by remember { mutableStateOf<MatchSummaryStats?>(null) }
+    var rewardSummary by remember { mutableStateOf<MatchRewardSummary?>(null) }
+
+    // Optional Tactical QR Station Scanner (PvP stays 100% markerless)
+    var stationScanMode by remember { mutableStateOf(false) }
+    val stationTracker = remember { QrStationTracker() }
+    val stationQrReader = remember { MultiFormatReader() }
+    var lastStationScanMs by remember { mutableLongStateOf(0L) }
 
     // Optic / Scope / Combat State
     var isAds by remember { mutableStateOf(false) }
@@ -387,6 +460,181 @@ fun ArCombatScreen(
         if (id != 0) soundPool.play(id, settings.sfxVolume, settings.sfxVolume, 1, 0, 1.0f)
     }
 
+    val finishMatch: (Boolean, Int) -> Unit = { victory, placement ->
+        if (!matchEnded) {
+            matchEnded = true
+            val board = listOf(
+                LeaderboardEntry("local", settings.callsign, settings.myTeamColor, kills, deaths, assists, damageDealt, headshots, revives, isLocalPlayer = true),
+                LeaderboardEntry("bot_1", "VIPER_09", if (settings.myTeamColor == TeamColor.RED) TeamColor.BLUE else TeamColor.RED, (kills - 1).coerceAtLeast(1), 2, 1, 310, 1, 0),
+                LeaderboardEntry("bot_2", "NOVA_17", settings.myTeamColor, (kills - 2).coerceAtLeast(0), 3, 2, 240, 0, 1),
+                LeaderboardEntry("bot_3", "ECHO_44", if (settings.myTeamColor == TeamColor.RED) TeamColor.BLUE else TeamColor.RED, 2, 4, 0, 180, 1, 0),
+            )
+            val stats = MatchSummaryStats(
+                mode = mode,
+                victory = victory,
+                placement = placement,
+                totalParticipants = if (mode == GameMode.BATTLE_ROYALE) 8 else board.size,
+                kills = kills,
+                headshots = headshots,
+                assists = assists,
+                deaths = deaths,
+                damageDealt = damageDealt,
+                revives = revives,
+                waveCleared = if (mode == GameMode.SOLO_DRONES || mode == GameMode.ZOMBIE_WAVE) (currentWave - 1).coerceAtLeast(1) else 0,
+                durationSec = (settings.matchTimerSeconds - matchSecondsLeft).coerceAtLeast(1),
+                leaderboard = board,
+            )
+            matchSummary = stats
+            onRecordMatchOutcome?.let { callback ->
+                scope.launch {
+                    rewardSummary = callback(stats)
+                }
+            }
+        }
+    }
+
+    // Auto-dismiss "Play Safe — Watch Your Surroundings" banner after 4.5s
+    LaunchedEffect(Unit) {
+        if (showSafetyBanner) {
+            delay(4500L)
+            showSafetyBanner = false
+        }
+    }
+
+    // Auto-dismiss Tag Card flash after 2.4s
+    LaunchedEffect(activeTagCard) {
+        if (activeTagCard != null) {
+            delay(2400L)
+            activeTagCard = null
+        }
+    }
+
+    // 1-second match simulation heartbeat: Timer, BR Safe Zone, Boost Regen, DBNO bleed-out, Respawn
+    LaunchedEffect(matchEnded) {
+        while (!matchEnded) {
+            delay(1000L)
+            if (matchSecondsLeft > 0) matchSecondsLeft -= 1
+            if (respawnCountdownSec > 0) respawnCountdownSec -= 1
+
+            // Energy Drink boost bar gradual HP regen
+            if (vitals.boost > 0 && !vitals.isDbno && !vitals.isEliminated) {
+                vitals = CombatRules.tickBoostRegen(vitals, 1f)
+            }
+
+            // DBNO 30-second bleed-out
+            if (vitals.isDbno) {
+                vitals = CombatRules.tickDbnoBleed(vitals, 1000L)
+                if (vitals.isEliminated) {
+                    deaths += 1
+                    activePingBanner = "ELIMINATED! Recall Card dropped for squad."
+                }
+            }
+
+            // Battle Royale multi-phase shrinking zone + blue-zone DPS outside circle
+            if (mode == GameMode.BATTLE_ROYALE) {
+                val nextWarn = (brZone.warningSecondsLeft - 1).coerceAtLeast(0)
+                brZone = if (nextWarn == 0) {
+                    BrSafeZoneEngine.advancePhase(brZone, settings.brArenaRadiusMeters)
+                } else {
+                    brZone.copy(warningSecondsLeft = nextWarn)
+                }
+                if (simulatedOutsideZone && brZone.damagePerSecond > 0) {
+                    vitals = CombatRules.applyZoneDamage(
+                        current = vitals,
+                        dpsDamage = brZone.damagePerSecond,
+                        supportsDbno = squadMode != SquadSizeMode.SOLO,
+                    )
+                }
+            }
+
+            // Orbiting Drone movement & laser telegraph charge
+            if (mode == GameMode.SOLO_DRONES && activeDrones.isNotEmpty()) {
+                activeDrones = activeDrones.map { d ->
+                    if (d.isDefeated) d
+                    else {
+                        val nextAz = (d.orbitAzimuthDeg + (if (d.isBoss) 8f else 18f)) % 360f
+                        val nextProg = if (d.telegraphCharging) (d.telegraphProgress + 0.34f) else 0f
+                        if (nextProg >= 1f) {
+                            d.copy(orbitAzimuthDeg = nextAz, telegraphCharging = false, telegraphProgress = 0f)
+                        } else {
+                            d.copy(
+                                orbitAzimuthDeg = nextAz,
+                                telegraphCharging = d.telegraphCharging || ((nextAz.toInt() % 90) < 15),
+                                telegraphProgress = nextProg,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Advancing Zombie horde movement
+            if (mode == GameMode.ZOMBIE_WAVE && activeZombies.isNotEmpty()) {
+                activeZombies = activeZombies.map { z ->
+                    if (z.isDefeated) z
+                    else z.copy(distanceMeters = (z.distanceMeters - z.speedMps).coerceAtLeast(2.0f))
+                }
+            }
+
+            if (matchSecondsLeft == 0) {
+                val won = when (mode) {
+                    GameMode.LAN_TDM -> redScore >= blueScore
+                    else -> kills > 0
+                }
+                finishMatch(won, if (won) 1 else 2)
+            }
+        }
+    }
+
+    // Active Healing Cast Bar tick (Bandage 3s, Medkit 6s, Energy Drink 4s, Shield Cell 3.5s)
+    LaunchedEffect(activeHealCast?.item) {
+        while (activeHealCast != null) {
+            delay(100L)
+            val cur = activeHealCast ?: break
+            val nextRem = (cur.remainingMs - 100L).coerceAtLeast(0L)
+            if (nextRem == 0L) {
+                vitals = CombatRules.applyHeal(vitals, cur.item)
+                activePingBanner = "${cur.item.label} complete!"
+                playSfx("hit")
+                activeHealCast = null
+            } else {
+                activeHealCast = cur.copy(remainingMs = nextRem)
+            }
+        }
+    }
+
+    // 5-second Squad Revive hold -> restores knocked player at 30 HP
+    LaunchedEffect(isReviving) {
+        if (isReviving) {
+            reviveProgress = 0f
+            while (isReviving && reviveProgress < 1f) {
+                delay(100L)
+                reviveProgress = (reviveProgress + (100f / CombatRules.REVIVE_HOLD_MS)).coerceAtMost(1f)
+            }
+            if (reviveProgress >= 1f) {
+                vitals = CombatRules.revivePlayer(vitals, withinRange = true)
+                revives += 1
+                isReviving = false
+                reviveProgress = 0f
+                activePingBanner = "REVIVED AT 30 HP!"
+                playSfx("hit")
+            }
+        }
+    }
+
+    // 10-second Tactical Recall Channel (once per match)
+    LaunchedEffect(recallChannelMs > 0L) {
+        while (recallChannelMs > 0L) {
+            delay(100L)
+            val next = (recallChannelMs - 100L).coerceAtLeast(0L)
+            recallChannelMs = next
+            if (next == 0L) {
+                vitals = CombatRules.recallPlayer(vitals)
+                activePingBanner = "SQUADMATE RECALLED INTO MATCH!"
+                playSfx("kill")
+            }
+        }
+    }
+
     val performReload: () -> Unit = {
         if (!isReloading && ammoInMag < equippedWeapon.magazineSize) {
             isReloading = true
@@ -402,10 +650,44 @@ fun ArCombatScreen(
         }
     }
 
+    val applyStationTrigger: (QrStationType, String, Int) -> Unit = { stType, stId, cdSec ->
+        val now = System.currentTimeMillis()
+        if (stationTracker.tryTrigger(stId, cdSec, now)) {
+            when (stType) {
+                QrStationType.MEDKIT_CRATE -> {
+                    vitals = CombatRules.applyHeal(vitals, HealingItem.MEDKIT)
+                    activePingBanner = "QR $stId: MEDKIT CRATE (+100 HP)"
+                }
+                QrStationType.AMMO_AIRDROP -> {
+                    val loot = BrLootCatalog.rollAirdrop()
+                    activeLootDrop = loot
+                    ammoInMag = equippedWeapon.magazineSize
+                    reserveAmmo += equippedWeapon.magazineSize * 2
+                    activePingBanner = "QR $stId: AIRDROP (${loot.name})"
+                }
+                QrStationType.RECALL_TOWER -> {
+                    vitals = CombatRules.recallPlayer(vitals)
+                    activePingBanner = "QR $stId: RECALL TOWER ACTIVATED!"
+                }
+            }
+            playSfx("kill")
+        } else {
+            val left = stationTracker.remainingCooldownSec(stId, now)
+            activePingBanner = "QR $stId cooling down (${left}s)"
+        }
+    }
+
     val performFire: () -> Unit = {
         val now = SystemClock.uptimeMillis()
         poseHelper.notifyCombatBoost()
-        if (!isReloading) {
+
+        // Firing cancels any active healing item with feedback
+        if (activeHealCast != null) {
+            activeHealCast = null
+            activePingBanner = CancelHealReason.FIRED_WEAPON.message
+        }
+
+        if (!isReloading && !vitals.isDbno && !vitals.isEliminated && !matchEnded) {
             if (ammoInMag <= 0) {
                 if (settings.autoReloadEnabled) performReload()
             } else {
@@ -427,79 +709,141 @@ fun ArCombatScreen(
                     createdMs = now,
                 )
 
-                val landmarksToEval = latestPose?.landmarks?.takeIf { it.isNotEmpty() }
-                    ?: if (simTargetEnabled) simPose else emptyList()
-
-                if (landmarksToEval.isNotEmpty()) {
-                    val eval = HitBoxEvaluator.evaluateShot(
-                        landmarks = landmarksToEval,
-                        crosshairX = 0.50f,
-                        crosshairY = 0.50f,
-                        nowMs = now,
-                        lastHitTimestampMs = lastHitTimestampMs,
-                        hitStunEnabled = settings.hitStunEnabled,
-                    )
-
-                    if (eval.blockedByHitStun) {
-                        floatingDamages += FloatingDamage(
-                            id = now + 1,
-                            text = "0.6s STUN",
-                            color = palette.diamondCyan,
-                            startX = 0.50f,
-                            startY = 0.43f,
-                            createdMs = now,
-                        )
-                    } else if (eval.isHit) {
-                        val teamBlocked = if (latestPose != null && latestPose!!.landmarks.isNotEmpty()) {
-                            mode == GameMode.LAN_TDM && latestPose!!.teamResult.isFriendlyFireBlocked
-                        } else {
-                            mode == GameMode.LAN_TDM &&
-                                simTargetEnabled &&
-                                settings.friendlyFireBlockerEnabled &&
-                                settings.myTeamColor != TeamColor.NONE &&
-                                simTargetTeam == settings.myTeamColor
+                // PvE Mode direct wave target hit checks (Drones & Zombies)
+                if (mode == GameMode.SOLO_DRONES && activeDrones.any { !it.isDefeated }) {
+                    val targetIdx = activeDrones.indexOfFirst { !it.isDefeated }
+                    val hitDrone = activeDrones[targetIdx]
+                    val isCore = isAds // ADS aims precisely at weak-spot core (2.0x)
+                    val updatedDrone = DroneWaveEngine.applyHit(hitDrone, equippedWeapon.baseDamage, isCore)
+                    val dealt = if (isCore) equippedWeapon.baseDamage * 2 else equippedWeapon.baseDamage
+                    damageDealt += dealt
+                    playSfx(if (isCore) "headshot" else "hit")
+                    floatingDamages += FloatingDamage(now + 10, if (isCore) "-$dealt CORE!" else "-$dealt", if (isCore) palette.secondaryAccent else palette.hitmarker, 0.50f, 0.40f, now)
+                    activeDrones = activeDrones.toMutableList().also { it[targetIdx] = updatedDrone }
+                    if (updatedDrone.isDefeated) {
+                        kills += 1
+                        if (isCore) headshots += 1
+                        playSfx("kill")
+                        killFeed.add(0, "YOU [EMP] ${if (updatedDrone.isBoss) "BOSS DRONE" else "DRONE"} W$currentWave")
+                        if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
+                        if (activeDrones.all { it.isDefeated }) {
+                            currentWave += 1
+                            activeDrones = DroneWaveEngine.spawnWave(currentWave)
+                            activePingBanner = if (currentWave % 5 == 0) "WARNING: ARMORED BOSS DRONE — WAVE $currentWave!" else "DRONE WAVE $currentWave INCOMING!"
                         }
+                    }
+                } else if (mode == GameMode.ZOMBIE_WAVE && activeZombies.any { !it.isDefeated }) {
+                    val targetIdx = activeZombies.indexOfFirst { !it.isDefeated }
+                    val hitZ = activeZombies[targetIdx]
+                    val isHs = isAds
+                    val updatedZ = ZombieWaveEngine.applyHit(hitZ, equippedWeapon.baseDamage, isHs)
+                    val dealt = if (isHs) (equippedWeapon.baseDamage * ZombieWaveEngine.HEADSHOT_MULTIPLIER).roundToInt() else equippedWeapon.baseDamage
+                    damageDealt += dealt
+                    playSfx(if (isHs) "headshot" else "hit")
+                    floatingDamages += FloatingDamage(now + 11, if (isHs) "-$dealt HEADSHOT!" else "-$dealt", if (isHs) palette.headshot else palette.hitmarker, 0.50f, 0.40f, now)
+                    activeZombies = activeZombies.toMutableList().also { it[targetIdx] = updatedZ }
+                    if (updatedZ.isDefeated) {
+                        kills += 1
+                        if (isHs) headshots += 1
+                        playSfx("kill")
+                        killFeed.add(0, "YOU [${if (isHs) "HS" else "KILL"}] ${updatedZ.name}")
+                        if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
+                        if (activeZombies.all { it.isDefeated }) {
+                            currentWave += 1
+                            reserveAmmo += equippedWeapon.magazineSize * ZombieWaveEngine.waveAmmoRefillMultiplier(currentWave)
+                            ammoInMag = equippedWeapon.magazineSize
+                            activeZombies = ZombieWaveEngine.spawnWave(currentWave)
+                            activePingBanner = "WAVE $currentWave · AMMO REFILLED!"
+                        }
+                    }
+                } else {
+                    val landmarksToEval = latestPose?.landmarks?.takeIf { it.isNotEmpty() }
+                        ?: if (simTargetEnabled) simPose else emptyList()
 
-                        if (teamBlocked) {
-                            friendlyFireShieldUntilMs = now + 1300L
-                            playSfx("shield")
+                    if (landmarksToEval.isNotEmpty()) {
+                        val eval = HitBoxEvaluator.evaluateShot(
+                            landmarks = landmarksToEval,
+                            crosshairX = 0.50f,
+                            crosshairY = 0.50f,
+                            nowMs = now,
+                            lastHitTimestampMs = lastHitTimestampMs,
+                            hitStunEnabled = settings.hitStunEnabled,
+                        )
+
+                        if (eval.blockedByHitStun) {
                             floatingDamages += FloatingDamage(
-                                id = now + 2,
-                                text = "SHIELDED",
+                                id = now + 1,
+                                text = "0.6s STUN",
                                 color = palette.diamondCyan,
                                 startX = 0.50f,
-                                startY = 0.42f,
+                                startY = 0.43f,
                                 createdMs = now,
                             )
-                        } else {
-                            lastHitTimestampMs = now
-                            val dmg = (equippedWeapon.baseDamage * eval.damageMultiplier).roundToInt()
-                            hitMarkerZone = eval.zone
-                            hitMarkerTimerMs = now + 220L
-                            playSfx(if (eval.zone == HitZone.HEADSHOT) "headshot" else "hit")
-                            floatingDamages += FloatingDamage(
-                                id = now + 3,
-                                text = if (eval.zone == HitZone.HEADSHOT) "-$dmg HEADSHOT!" else "-$dmg",
-                                color = if (eval.zone == HitZone.HEADSHOT) palette.headshot else palette.hitmarker,
-                                startX = 0.50f,
-                                startY = 0.41f,
-                                createdMs = now,
-                            )
-                            if (eval.zone == HitZone.HEADSHOT) {
-                                hapticsEngine.triggerHeadshotDoublePulse(
-                                    enabled = settings.vibrationEnabled,
-                                    intensity = settings.vibrationIntensity,
+                        } else if (eval.isHit) {
+                            val teamBlocked = if (latestPose != null && latestPose!!.landmarks.isNotEmpty()) {
+                                mode == GameMode.LAN_TDM && latestPose!!.teamResult.isFriendlyFireBlocked
+                            } else {
+                                mode == GameMode.LAN_TDM &&
+                                    simTargetEnabled &&
+                                    settings.friendlyFireBlockerEnabled &&
+                                    settings.myTeamColor != TeamColor.NONE &&
+                                    simTargetTeam == settings.myTeamColor
+                            }
+
+                            if (teamBlocked) {
+                                friendlyFireShieldUntilMs = now + 1300L
+                                playSfx("shield")
+                                floatingDamages += FloatingDamage(
+                                    id = now + 2,
+                                    text = "SHIELDED",
+                                    color = palette.diamondCyan,
+                                    startX = 0.50f,
+                                    startY = 0.42f,
+                                    createdMs = now,
                                 )
-                                killFeed.add(0, "YOU [HEADSHOT] TARGET · ${dmg} DMG")
-                                if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
-                                playSfx("kill")
-                            } else if (simTargetEnabled && damageArrows.isEmpty()) {
-                                // Simulate attacker direction edge arrow for demo clarity
-                                val rel = DamageDirectionCalculator.relativeBearingDeg(
-                                    playerHeadingDeg = sensorState.azimuthDeg,
-                                    attackerBearingDeg = (sensorState.azimuthDeg + 115f) % 360f,
+                            } else {
+                                lastHitTimestampMs = now
+                                val dmg = (equippedWeapon.baseDamage * eval.damageMultiplier).roundToInt()
+                                damageDealt += dmg
+                                hitMarkerZone = eval.zone
+                                hitMarkerTimerMs = now + 220L
+                                playSfx(if (eval.zone == HitZone.HEADSHOT) "headshot" else "hit")
+                                floatingDamages += FloatingDamage(
+                                    id = now + 3,
+                                    text = if (eval.zone == HitZone.HEADSHOT) "-$dmg HEADSHOT!" else "-$dmg",
+                                    color = if (eval.zone == HitZone.HEADSHOT) palette.headshot else palette.hitmarker,
+                                    startX = 0.50f,
+                                    startY = 0.41f,
+                                    createdMs = now,
                                 )
-                                damageArrows += DamageIndicator(now + 4, rel, now)
+                                if (eval.zone == HitZone.HEADSHOT) {
+                                    kills += 1
+                                    headshots += 1
+                                    if (settings.myTeamColor == TeamColor.BLUE) blueScore += 1 else redScore += 1
+                                    activeTagCard = TagCardEvent(
+                                        attackerCallsign = settings.callsign,
+                                        victimCallsign = "TARGET_07",
+                                        weaponName = equippedWeapon.displayName,
+                                        tagCardTitle = "ARMAX · PROMYTH 74",
+                                        isHeadshot = true,
+                                    )
+                                    hapticsEngine.triggerHeadshotDoublePulse(
+                                        enabled = settings.vibrationEnabled,
+                                        intensity = settings.vibrationIntensity,
+                                    )
+                                    killFeed.add(0, "YOU [HEADSHOT] TARGET · ${dmg} DMG")
+                                    if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
+                                    playSfx("kill")
+                                    if (mode == GameMode.FREE_FOR_ALL && kills >= settings.ffaKillTarget) {
+                                        finishMatch(true, 1)
+                                    }
+                                } else if (simTargetEnabled && damageArrows.isEmpty()) {
+                                    val rel = DamageDirectionCalculator.relativeBearingDeg(
+                                        playerHeadingDeg = sensorState.azimuthDeg,
+                                        attackerBearingDeg = (sensorState.azimuthDeg + 115f) % 360f,
+                                    )
+                                    damageArrows += DamageIndicator(now + 4, rel, now)
+                                }
                             }
                         }
                     }
@@ -522,6 +866,27 @@ fun ArCombatScreen(
                             lifecycleOwner = lifecycleOwner,
                             previewView = this,
                             onFrame = { imageProxy ->
+                                if (stationScanMode && (System.currentTimeMillis() - lastStationScanMs) > 600L) {
+                                    val stationJson = runCatching {
+                                        val yBuf = imageProxy.planes[0].buffer.duplicate().apply { rewind() }
+                                        val data = ByteArray(yBuf.remaining()).also { yBuf.get(it) }
+                                        val src = PlanarYUVLuminanceSource(data, imageProxy.width, imageProxy.height, 0, 0, imageProxy.width, imageProxy.height, false)
+                                        stationQrReader.decode(BinaryBitmap(HybridBinarizer(src))).text
+                                    }.getOrNull().also { runCatching { stationQrReader.reset() } }
+                                    if (stationJson != null) {
+                                        val st = QrPairingCodec.decodeStationQr(stationJson)
+                                        if (st != null) {
+                                            lastStationScanMs = System.currentTimeMillis()
+                                            val type = runCatching { QrStationType.valueOf(st.station) }.getOrNull()
+                                            if (type != null) {
+                                                ContextCompat.getMainExecutor(context).execute {
+                                                    applyStationTrigger(type, st.id, st.cd)
+                                                    stationScanMode = false
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 poseHelper.analyzeFrame(
                                     imageProxy = imageProxy,
                                     thermalSaverEnabled = settings.oppoF11ThermalSaverEnabled,
@@ -873,7 +1238,7 @@ fun ArCombatScreen(
             )
         }
 
-        // 5. TOP HUD BAR: Exit, Kill Feed, ARCore/3DoF Status, Distance Readout, Thermal Saver Badge & Team Toggle
+        // 5. TOP HUD BAR: Exit, Mode Status / Timer / BR Zone / Wave, Kill Feed, UAV & Sim Controls
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -898,20 +1263,48 @@ fun ArCombatScreen(
                         Text("LOBBY", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.Black)
                     }
                     Text(
-                        text = "${mode.shortLabel} · ${thermalState.label}",
-                        color = if (thermalState == ThermalModeState.IDLE_SAVING) palette.tokenGreen else palette.secondaryAccent,
+                        text = when (mode) {
+                            GameMode.FREE_FOR_ALL -> "FFA $kills/${settings.ffaKillTarget} · ${matchSecondsLeft / 60}:${"%02d".format(matchSecondsLeft % 60)}"
+                            GameMode.LAN_TDM -> "TDM R:$redScore — B:$blueScore · ${matchSecondsLeft / 60}:${"%02d".format(matchSecondsLeft % 60)}"
+                            GameMode.BATTLE_ROYALE -> "BR Z${brZone.phase} · ${if (brZone.timerOnlyMode) "TIMER" else "${brZone.radiusMeters.toInt()}m"} · ${brZone.warningSecondsLeft}s"
+                            GameMode.SOLO_DRONES -> {
+                                val boss = activeDrones.firstOrNull { it.isBoss && !it.isDefeated }
+                                if (boss != null) "BOSS W$currentWave · ${boss.bossPhase.label} (${boss.hp}HP)"
+                                else "DRONE W$currentWave · ${activeDrones.count { !it.isDefeated }} LEFT"
+                            }
+                            GameMode.ZOMBIE_WAVE -> "ZOMBIE W$currentWave · ${activeZombies.count { !it.isDefeated }} LEFT"
+                            GameMode.PRIVATE_QR -> "LAN ${mode.shortLabel} · $kills KILLS"
+                        },
+                        color = palette.secondaryAccent,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(palette.surface.copy(alpha = 0.85f))
-                            .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                            .background(palette.surface.copy(alpha = 0.88f))
+                            .border(1.dp, palette.secondaryAccent.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        text = "END",
+                        color = Color.White,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.primaryAccent.copy(alpha = 0.85f))
+                            .clickable {
+                                val won = when (mode) {
+                                    GameMode.LAN_TDM -> redScore >= blueScore
+                                    else -> kills >= 1 || currentWave > 1
+                                }
+                                finishMatch(won, if (won) 1 else 2)
+                            }
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
                     )
                 }
 
                 Text(
-                    text = arCoreStatus.label,
+                    text = "${arCoreStatus.label} · ${thermalState.label}",
                     color = palette.diamondCyan,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Black,
@@ -936,8 +1329,34 @@ fun ArCombatScreen(
                 }
             }
 
-            // Right top: Range + UAV Toggle + Sim Target controls
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Right top: QR Station Scan, UAV Toggle, Range & Sim Target controls
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (stationScanMode) "SCANNING QR..." else "QR SCAN",
+                    color = if (stationScanMode) Color(0xFF111318) else palette.diamondCyan,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (stationScanMode) palette.diamondCyan else palette.surface.copy(alpha = 0.85f))
+                        .border(1.dp, palette.diamondCyan, RoundedCornerShape(4.dp))
+                        .clickable { stationScanMode = !stationScanMode }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+                if (mode == GameMode.BATTLE_ROYALE) {
+                    Text(
+                        text = if (simulatedOutsideZone) "ZONE: OUT" else "ZONE: IN",
+                        color = if (simulatedOutsideZone) palette.primaryAccent else palette.tokenGreen,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.surface.copy(alpha = 0.85f))
+                            .border(1.dp, if (simulatedOutsideZone) palette.primaryAccent else palette.tokenGreen, RoundedCornerShape(4.dp))
+                            .clickable { simulatedOutsideZone = !simulatedOutsideZone }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
                 Text(
                     text = if (showMiniRadar) "UAV ON" else "UAV OFF",
                     color = if (showMiniRadar) palette.tokenGreen else palette.textSecondary,
@@ -964,7 +1383,7 @@ fun ArCombatScreen(
                     )
                 }
                 Text(
-                    text = if (simTargetEnabled) "SIM: ${simTargetTeam.label}" else "SIM TARGET",
+                    text = if (simTargetEnabled) "SIM: ${simTargetTeam.label}" else "SIM",
                     color = if (simTargetEnabled) Color(simTargetTeam.colorHex) else palette.textSecondary,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Black,
@@ -979,12 +1398,110 @@ fun ArCombatScreen(
                                 simTargetTeam = if (simTargetTeam == TeamColor.BLUE) TeamColor.RED else TeamColor.BLUE
                             }
                         }
-                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                 )
             }
         }
 
-        // 6. BOTTOM CONTROLS: Scope Selector Strip, Ammo, Quick-Chat, PTT Mic, Hold Breath, RLD, ADS & FIRE
+        // 5.2 BR Blue-Zone Pulsing Edge Border when outside safe circle
+        if (mode == GameMode.BATTLE_ROYALE && simulatedOutsideZone && !matchEnded) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(8.dp, Color(0xFF2979FF).copy(alpha = 0.55f)),
+            )
+        }
+
+        // 5.3 "Play Safe — Watch Your Surroundings" reminder banner at every match start
+        AnimatedVisibility(
+            visible = showSafetyBanner && !matchEnded,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 74.dp),
+        ) {
+            SafetyBoundaryBanner(
+                radiusMeters = if (mode == GameMode.BATTLE_ROYALE) settings.brArenaRadiusMeters else settings.safeRadiusMeters,
+                onDismiss = { showSafetyBanner = false },
+            )
+        }
+
+        // 5.4 Light Wars AR Tag Card Flash on elimination
+        AnimatedVisibility(
+            visible = activeTagCard != null && !matchEnded,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 72.dp),
+        ) {
+            activeTagCard?.let { TagCardFlashOverlay(event = it) }
+        }
+
+        // 5.5 Active Healing Cast Bar & Recall Channel Bar
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 102.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            activeHealCast?.let { cast ->
+                HealingCastBar(
+                    cast = cast,
+                    onCancel = {
+                        activeHealCast = null
+                        activePingBanner = "Healing cancelled."
+                    },
+                )
+            }
+            if (recallChannelMs > 0L) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.85f))
+                        .border(1.dp, palette.diamondCyan, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "RECALL CHANNEL: ${"%.1f".format(recallChannelMs / 1000f)}s...",
+                        color = palette.diamondCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+            }
+            activeLootDrop?.let { loot ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.82f))
+                        .border(1.dp, Color(loot.colorHex), RoundedCornerShape(4.dp))
+                        .clickable { activeLootDrop = null }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(text = "LOOT: ${loot.name} (T${loot.tier})", color = Color(loot.colorHex), fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    Text(text = "OK", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // 5.6 Consumables & Healing Wheel
+        if (showHealWheel && !matchEnded) {
+            ConsumablesWheelOverlay(
+                onSelect = { item ->
+                    if (!vitals.isDbno && !vitals.isEliminated) {
+                        activeHealCast = HealingCastState(item = item, remainingMs = item.castMs)
+                    }
+                },
+                onDismiss = { showHealWheel = false },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
+        // 6. BOTTOM CONTROLS: Vitals (HP/Shield/Boost), Scopes, Ammo, HEAL, CHAT, PTT, Hold Breath, RLD, ADS & FIRE
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -993,8 +1510,39 @@ fun ArCombatScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom,
         ) {
-            // Left: Optic switcher (1x / 1.25x / 2x / 3x / 4x / 6x / 8x) + Ammo
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Left: HP / Shield / Boost + Optic switcher + Ammo
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("HP ${vitals.hp}", color = if (vitals.hp < 30) palette.primaryAccent else palette.tokenGreen, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    Text("SH ${vitals.shield}", color = palette.secondaryAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    Text("BST ${vitals.boost}", color = palette.diamondCyan, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    if (squadMode != SquadSizeMode.SOLO && vitals.isEliminated && !vitals.recallUsedThisMatch) {
+                        Text(
+                            text = "RECALL (10s)",
+                            color = palette.diamondCyan,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.clickable { recallChannelMs = CombatRules.RECALL_CHANNEL_MS },
+                        )
+                    } else if (squadMode != SquadSizeMode.SOLO && !vitals.isDbno && !vitals.isEliminated) {
+                        Text(
+                            text = "TEST KNOCK",
+                            color = palette.textSecondary,
+                            fontSize = 7.sp,
+                            modifier = Modifier.clickable {
+                                vitals = CombatRules.applyDamage(vitals, 200, System.currentTimeMillis(), hitStunEnabled = false, supportsDbno = true)
+                            },
+                        )
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     items(ScopeZoomTier.entries) { tier ->
                         val active = tier == selectedScope
@@ -1036,16 +1584,43 @@ fun ArCombatScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = if (isReloading) "RELOADING..." else "$ammoInMag / ${equippedWeapon.magazineSize}",
+                        text = if (isReloading) "RELOADING..." else "$ammoInMag / $reserveAmmo",
                         color = if (ammoInMag <= 5) palette.primaryAccent else palette.textPrimary,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Black,
                     )
                 }
             }
 
-            // Right: Quick-Chat, PTT Mic, Hold Breath, RLD, ADS, and FIRE
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Right: HEAL, CHAT, PTT, Hold Breath, RLD, ADS, and FIRE
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (mode == GameMode.BATTLE_ROYALE) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.surface.copy(alpha = 0.85f))
+                            .border(1.dp, palette.secondaryAccent, RoundedCornerShape(4.dp))
+                            .clickable {
+                                val drop = BrLootCatalog.rollGroundDrop()
+                                activeLootDrop = drop
+                                if (drop.shieldBonus > 0) vitals = vitals.copy(shield = (vitals.shield + drop.shieldBonus).coerceAtMost(100))
+                                playSfx("hit")
+                            }
+                            .padding(horizontal = 7.dp, vertical = 6.dp),
+                    ) {
+                        Text("LOOT", color = palette.secondaryAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(palette.surface.copy(alpha = 0.85f))
+                        .border(1.dp, palette.tokenGreen, RoundedCornerShape(4.dp))
+                        .clickable { showHealWheel = !showHealWheel }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Text("HEAL", color = palette.tokenGreen, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
@@ -1135,6 +1710,47 @@ fun ArCombatScreen(
                 ) {
                     Text("FIRE", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                 }
+            }
+        }
+
+        // 7. DBNO Knocked Bleed-Out & 5s Squad Revive Overlay
+        if (vitals.isDbno && !matchEnded) {
+            DbnoKnockedOverlay(
+                bleedRemainingMs = vitals.dbnoBleedRemainingMs,
+                reviveProgress = reviveProgress,
+                isReviving = isReviving,
+                onReviveTapToggle = { isReviving = !isReviving },
+            )
+        }
+
+        // 8. Post-Match Results, MVP Leaderboard & Offline Room DB Rewards Screen
+        if (matchEnded) {
+            matchSummary?.let { summary ->
+                MatchResultsMvpOverlay(
+                    stats = summary,
+                    rewards = rewardSummary,
+                    onPlayAgain = {
+                        matchEnded = false
+                        matchSummary = null
+                        rewardSummary = null
+                        kills = 0
+                        headshots = 0
+                        assists = 0
+                        deaths = 0
+                        damageDealt = 0
+                        revives = 0
+                        redScore = 0
+                        blueScore = 0
+                        currentWave = 1
+                        matchSecondsLeft = settings.matchTimerSeconds
+                        vitals = CombatantVitals(hp = 100, shield = 50, boost = 0)
+                        activeDrones = if (mode == GameMode.SOLO_DRONES) DroneWaveEngine.spawnWave(1) else emptyList()
+                        activeZombies = if (mode == GameMode.ZOMBIE_WAVE) ZombieWaveEngine.spawnWave(1) else emptyList()
+                        brZone = BrSafeZoneEngine.initialZone(settings.brArenaRadiusMeters, timerOnlyBr)
+                        showSafetyBanner = settings.safetyBoundaryAlerts
+                    },
+                    onBackToLobby = onExitToLobby,
+                )
             }
         }
     }

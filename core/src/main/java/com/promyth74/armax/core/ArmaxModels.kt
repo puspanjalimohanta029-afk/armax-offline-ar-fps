@@ -271,6 +271,13 @@ data class ArmaxSettings(
     val calibratedRedHueDeg: Float = 0f,
     val calibratedBlueHueDeg: Float = 215f,
     val teamHueToleranceDeg: Float = 30f,
+    // Match Mode Config & PvE High Scores
+    val brArenaRadiusMeters: Int = 100,
+    val indoorZoneTimerOnly: Boolean = false,
+    val ffaKillTarget: Int = 15,
+    val matchTimerSeconds: Int = 300,
+    val bestDroneWave: Int = 0,
+    val bestZombieWave: Int = 0,
     // Theme & Custom Assets
     val theme: ArmaxThemeConfig = ArmaxThemeConfig(),
     val loading: CustomLoadingConfig = CustomLoadingConfig(),

@@ -110,7 +110,26 @@ enum class TcpMessageType {
     ZONE_UPDATE,
     AIRDROP_SPAWN,
     QUICK_CHAT,
+    QR_STATION_SCAN,
 }
+
+/**
+ * Optional printable physical QR tactical stations (BR bonus; PvP stays 100% markerless).
+ */
+@Serializable
+enum class QrStationType(val label: String, val shortLabel: String, val defaultCooldownSec: Int, val colorHex: Long) {
+    MEDKIT_CRATE("Medkit Crate", "MEDKIT", 45, 0xFF2CE59B),
+    AMMO_AIRDROP("Ammo / Airdrop Box", "AIRDROP", 60, 0xFFFFD426),
+    RECALL_TOWER("Recall Tower", "RECALL", 90, 0xFF4FC3F7),
+}
+
+@Serializable
+data class QrStationPayload(
+    val type: String = "ARMAX_STATION",
+    val station: String,
+    val id: String = "ST-01",
+    val cd: Int = 60,
+)
 
 @Serializable
 data class TcpLanPacket(
@@ -125,6 +144,9 @@ data class TcpLanPacket(
     val damage: Int = 0,
     val isHeadshot: Boolean = false,
     val quickChat: QuickChatCode? = null,
+    val stationType: QrStationType? = null,
+    val stationId: String? = null,
+    val stationCooldownSec: Int = 0,
     val headingDeg: Float = 0f,
     val lat: Double? = null,
     val lng: Double? = null,
@@ -163,6 +185,23 @@ object QrPairingCodec {
 
     fun encodeCompact(ip: String, port: Int = ArmaxBrand.DEFAULT_LAN_TCP_PORT, sid: String = ArmaxBrand.DEFAULT_ROOM_SID, mode: GameMode): String =
         json.encodeToString(CompactQrPayload(ip = ip, port = port, sid = sid, mode = mode.name))
+
+    fun encodeStationQr(stationType: QrStationType, stationId: String = "ST-01", cooldownSec: Int = stationType.defaultCooldownSec): String =
+        json.encodeToString(
+            QrStationPayload(
+                type = "ARMAX_STATION",
+                station = stationType.name,
+                id = stationId.ifBlank { "ST-01" },
+                cd = cooldownSec.coerceIn(10, 300),
+            ),
+        )
+
+    fun decodeStationQr(raw: String): QrStationPayload? = runCatching {
+        val parsed = json.decodeFromString<QrStationPayload>(raw)
+        if (parsed.type != "ARMAX_STATION") return null
+        runCatching { QrStationType.valueOf(parsed.station) }.getOrNull() ?: return null
+        parsed
+    }.getOrNull()
 
     /**
      * Decodes either the compact QR schema {"ip","port","sid","mode"} or full LanRoomQrPayload.

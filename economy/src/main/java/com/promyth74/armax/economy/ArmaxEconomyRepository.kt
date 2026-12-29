@@ -260,6 +260,114 @@ class ArmaxEconomyRepository(context: Context) {
         )
     }
 
+    /**
+     * Connects all match outcomes (FFA, TDM, BR, Drones, Zombies) to Room DB:
+     * awards Coins, Diamonds, Tokens, Player XP, 50-Tier Elite Pass XP, lifetime stats,
+     * and increments Daily/Weekly Challenge progress automatically.
+     */
+    suspend fun recordMatchOutcome(report: MatchOutcomeReport): MatchRewardSummary {
+        ensureSeeded()
+        val profile = dao.getProfileOnce() ?: PlayerProfileEntity()
+
+        val placementBonusCoins = when (report.placement) {
+            1 -> 280
+            2 -> 160
+            3 -> 90
+            else -> 30
+        }
+        val coinsEarned = (
+            120 +
+                (if (report.victory) 240 else 60) +
+                report.kills * 35 +
+                report.headshots * 25 +
+                report.assists * 15 +
+                report.revives * 40 +
+                report.waveCleared * 45 +
+                placementBonusCoins
+            )
+        val tokensEarned = (
+            8 +
+                (if (report.victory) 16 else 4) +
+                report.kills * 2 +
+                report.revives * 4 +
+                report.waveCleared * 3
+            )
+        val diamondsEarned = when {
+            report.victory && report.placement == 1 -> 20
+            report.victory -> 12
+            report.waveCleared >= 5 -> 10
+            report.kills >= 5 -> 6
+            else -> 2
+        }
+        val xpEarned = (
+            250 +
+                (if (report.victory) 450 else 150) +
+                report.kills * 65 +
+                report.headshots * 40 +
+                report.assists * 30 +
+                report.revives * 80 +
+                report.waveCleared * 95
+            )
+
+        val totalPassXp = profile.passXp + xpEarned
+        val passPerTier = profile.passXpPerTier.coerceAtLeast(1)
+        val tiersGained = totalPassXp / passPerTier
+        val nextPassTier = (profile.passTier + tiersGained).coerceAtMost(DefaultEconomyCatalog.TOTAL_PASS_TIERS)
+        val nextPassXp = if (nextPassTier == DefaultEconomyCatalog.TOTAL_PASS_TIERS) passPerTier else (totalPassXp % passPerTier)
+
+        val nextPlayerXp = profile.playerXp + xpEarned
+        val nextPlayerLevel = profile.playerLevel + (xpEarned / 1500)
+
+        dao.upsertProfile(
+            profile.copy(
+                coins = profile.coins + coinsEarned,
+                diamonds = profile.diamonds + diamondsEarned,
+                tokens = profile.tokens + tokensEarned,
+                playerXp = nextPlayerXp,
+                playerLevel = nextPlayerLevel,
+                passTier = nextPassTier,
+                passXp = nextPassXp,
+                matchesPlayed = profile.matchesPlayed + 1,
+                wins = profile.wins + (if (report.victory) 1 else 0),
+                kills = profile.kills + report.kills,
+                headshots = profile.headshots + report.headshots,
+                deaths = profile.deaths + report.deaths,
+            ),
+        )
+
+        // Update Daily & Weekly Challenge progress in Room DB
+        val updatedChallenges = mutableListOf<String>()
+        suspend fun bumpChallenge(id: String, delta: Int) {
+            if (delta <= 0) return
+            val existing = dao.getChallengeOnce(id) ?: return
+            if (existing.claimed) return
+            val nextProg = (existing.progress + delta).coerceAtMost(existing.target)
+            if (nextProg != existing.progress) {
+                dao.upsertChallenge(existing.copy(progress = nextProg))
+                updatedChallenges += "${existing.title} ($nextProg/${existing.target})"
+            }
+        }
+
+        if (report.modeName == "SOLO_DRONES") bumpChallenge("dc_drones", report.kills)
+        if (report.modeName == "ZOMBIE_WAVE") bumpChallenge("dc_zombie", report.waveCleared)
+        if (report.modeName == "LAN_TDM" || report.modeName == "PRIVATE_QR" || report.modeName == "FREE_FOR_ALL") {
+            bumpChallenge("dc_lan", 1)
+        }
+        if (report.modeName == "BATTLE_ROYALE" && report.victory) bumpChallenge("wc_br", 1)
+        bumpChallenge("dc_headshot", report.headshots)
+        bumpChallenge("wc_kills", report.kills)
+
+        return MatchRewardSummary(
+            coinsEarned = coinsEarned,
+            diamondsEarned = diamondsEarned,
+            tokensEarned = tokensEarned,
+            xpEarned = xpEarned,
+            passTiersGained = nextPassTier - profile.passTier,
+            newPassTier = nextPassTier,
+            challengesUpdated = updatedChallenges,
+        )
+    }
+
     private fun deductCurrency(profile: PlayerProfileEntity, currency: CurrencyType, price: Int): PlayerProfileEntity? {
         return when (currency) {
             CurrencyType.COINS -> if (profile.coins >= price) profile.copy(coins = profile.coins - price) else null
@@ -291,3 +399,25 @@ class ArmaxEconomyRepository(context: Context) {
         equippedTagCardId = equippedTagCardId,
     )
 }
+
+data class MatchOutcomeReport(
+    val modeName: String,
+    val victory: Boolean,
+    val placement: Int = 1,
+    val kills: Int = 0,
+    val headshots: Int = 0,
+    val assists: Int = 0,
+    val deaths: Int = 0,
+    val revives: Int = 0,
+    val waveCleared: Int = 0,
+)
+
+data class MatchRewardSummary(
+    val coinsEarned: Int,
+    val diamondsEarned: Int,
+    val tokensEarned: Int,
+    val xpEarned: Int,
+    val passTiersGained: Int,
+    val newPassTier: Int,
+    val challengesUpdated: List<String> = emptyList(),
+)

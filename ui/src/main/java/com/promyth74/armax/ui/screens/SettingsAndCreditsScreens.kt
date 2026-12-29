@@ -243,6 +243,54 @@ fun SettingsContent(
                                 onValueChange = { draft = draft.copy(safeRadiusMeters = it.toInt()) },
                             )
                         }
+                        item {
+                            SettingsSliderRow(
+                                label = "BR Arena Radius",
+                                value = draft.brArenaRadiusMeters.toFloat(),
+                                valueRange = 30f..300f,
+                                valueLabel = "${draft.brArenaRadiusMeters} m",
+                                onValueChange = { draft = draft.copy(brArenaRadiusMeters = it.toInt()) },
+                            )
+                        }
+                        item {
+                            ToggleStepper("Indoor Timer-Only BR Zone", draft.indoorZoneTimerOnly) {
+                                draft = draft.copy(indoorZoneTimerOnly = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow(
+                                label = "FFA Kill Target",
+                                value = draft.ffaKillTarget.toFloat(),
+                                valueRange = 5f..40f,
+                                valueLabel = "${draft.ffaKillTarget} kills",
+                                onValueChange = { draft = draft.copy(ffaKillTarget = it.toInt()) },
+                            )
+                        }
+                        item {
+                            var showStationGen by remember { mutableStateOf(false) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text("Tactical QR Station Generator", color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Print Medkit, Airdrop & Recall Tower QR cards (optional BR bonus)", color = palette.textSecondary, fontSize = 8.5.sp)
+                                }
+                                TacticalButton(
+                                    text = "OPEN GENERATOR",
+                                    accentColor = palette.secondaryAccent,
+                                    contentColor = Color(0xFF111318),
+                                    onClick = { showStationGen = true },
+                                )
+                            }
+                            if (showStationGen) {
+                                QrStationGeneratorDialog(
+                                    onNotify = onNotify,
+                                    onDismiss = { showStationGen = false },
+                                )
+                            }
+                        }
                     }
 
                     SettingsTab.GRAPHICS -> {

@@ -82,6 +82,7 @@ class HotspotLanServer(
     private val clientWriters = ConcurrentHashMap<String, BufferedWriter>()
     private val clientAddresses = ConcurrentHashMap<String, InetAddress>()
     private val playerStates = ConcurrentHashMap<String, LanPlayerState>()
+    private val stationCooldownEndsMs = ConcurrentHashMap<String, Long>()
 
     private val _playersFlow = MutableStateFlow<List<LanPlayerState>>(emptyList())
     val playersFlow: StateFlow<List<LanPlayerState>> = _playersFlow.asStateFlow()
@@ -216,6 +217,17 @@ class HotspotLanServer(
                                     ),
                                 )
                             }
+                        }
+                    }
+                    TcpMessageType.QR_STATION_SCAN -> {
+                        val stId = pkt.stationId ?: "ST-01"
+                        val now = System.currentTimeMillis()
+                        val cdEnd = stationCooldownEndsMs[stId] ?: 0L
+                        if (now >= cdEnd) {
+                            val cdSec = pkt.stationCooldownSec.coerceIn(10, 300)
+                            stationCooldownEndsMs[stId] = now + cdSec * 1000L
+                            _eventsFlow.tryEmit(pkt)
+                            broadcast(pkt)
                         }
                     }
                     TcpMessageType.QUICK_CHAT,
