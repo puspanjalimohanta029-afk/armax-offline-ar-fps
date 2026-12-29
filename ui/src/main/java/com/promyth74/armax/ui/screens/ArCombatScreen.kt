@@ -227,18 +227,6 @@ fun ArCombatScreen(
         }
     }
 
-    LaunchedEffect(settings.highlightRecorderEnabled) {
-        if (settings.highlightRecorderEnabled) {
-            while (!matchEnded) {
-                com.promyth74.armax.core.HighlightClipRecorder.captureViewFrame(hostView, maxWidth = 640)?.let { bmp ->
-                    highlightBuffer.pushFrame(bmp)
-                    bmp.recycle()
-                }
-                delay(250L) // 4 FPS compact ring buffer
-            }
-        }
-    }
-
     // Match Loop & Survival State
     var showSafetyBanner by remember { mutableStateOf(settings.safetyBoundaryAlerts) }
     var vitals by remember { mutableStateOf(CombatantVitals(hp = 100, shield = 50, boost = 0)) }
@@ -276,6 +264,18 @@ fun ArCombatScreen(
     var matchEnded by remember { mutableStateOf(false) }
     var matchSummary by remember { mutableStateOf<MatchSummaryStats?>(null) }
     var rewardSummary by remember { mutableStateOf<MatchRewardSummary?>(null) }
+
+    LaunchedEffect(settings.highlightRecorderEnabled, matchEnded) {
+        if (settings.highlightRecorderEnabled && !matchEnded) {
+            while (!matchEnded) {
+                com.promyth74.armax.core.HighlightClipRecorder.captureViewFrame(hostView, maxWidth = 640)?.let { bmp ->
+                    highlightBuffer.pushFrame(bmp)
+                    bmp.recycle()
+                }
+                delay(250L) // 4 FPS compact ring buffer
+            }
+        }
+    }
 
     // Optional Tactical QR Station Scanner (PvP stays 100% markerless)
     var stationScanMode by remember { mutableStateOf(false) }
