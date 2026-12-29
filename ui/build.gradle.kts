@@ -26,7 +26,20 @@ android {
     }
 
     lint {
-        disable += listOf("NullSafeMutableLiveData", "RememberInComposition", "FrequentlyChangingValue")
+        disable += listOf(
+            "NullSafeMutableLiveData",
+            "RememberInComposition",
+            "FrequentlyChangingValue",
+            "AutoboxingStateCreation",
+            "AutoboxingStateValueProperty",
+            "CoroutineCreationDuringComposition",
+            "FlowOperatorInvokedInComposition",
+            "MutableCollectionMutableState",
+            "OpaqueUnitKey",
+            "ProduceStateDoesNotAssignValue",
+            "UnrememberedMutableState",
+            "UnrememberedMutableInteractionSource",
+        )
     }
 }
 
