@@ -162,6 +162,7 @@ fun ArmaxLobbyRoot(
     }
 
     var activePbrSkin by remember { mutableStateOf(com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL) }
+    var activeBlasterAttachments by remember { mutableStateOf<List<com.promyth74.armax.render.ChildAttachmentSpec>>(emptyList()) }
     val weaponsCatalog = remember { com.promyth74.armax.core.WeaponsCatalogLoader.loadFromAssets(context) }
     val equippedWeapon = remember(wallet.equippedBlasterId, weaponsCatalog) {
         weaponsCatalog.weapons.firstOrNull { it.id == wallet.equippedBlasterId }?.toWeaponModelAsset()
@@ -194,6 +195,7 @@ fun ArmaxLobbyRoot(
                         equippedWeapon = equippedWeapon,
                         settings = settings,
                         pbrSkin = activePbrSkin,
+                        attachments = activeBlasterAttachments,
                         onRecordMatchOutcome = { stats ->
                             val reward = economyRepo.recordMatchOutcome(
                                 com.promyth74.armax.economy.MatchOutcomeReport(
@@ -378,6 +380,7 @@ fun ArmaxLobbyRoot(
                                             showToast("Equipped blaster blueprint.")
                                         }
                                     },
+                                    onAttachmentsChanged = { next -> activeBlasterAttachments = next },
                                 )
 
                                 TopNavTab.ARMAX_PASS -> ArmaxPassContent(

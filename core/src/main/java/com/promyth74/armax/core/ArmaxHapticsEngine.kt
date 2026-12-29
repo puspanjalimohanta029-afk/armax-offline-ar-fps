@@ -34,6 +34,15 @@ class ArmaxHapticsEngine(context: Context) {
         vibrateOneShot(profile.durationMs, amp)
     }
 
+    fun triggerBodyHitTick(
+        enabled: Boolean,
+        intensity: VibrationIntensity,
+    ) {
+        if (!enabled || vibrator?.hasVibrator() != true) return
+        val amp = (135 * intensity.scale).toInt().coerceIn(1, 255)
+        vibrateOneShot(15L, amp)
+    }
+
     fun triggerHeadshotDoublePulse(
         enabled: Boolean,
         intensity: VibrationIntensity,

@@ -165,6 +165,8 @@ jobs:
               guns_glbs = [i for i in infos if i.filename.startswith("assets/models/guns/") and i.filename.lower().endswith(".glb")]
               realistic_glbs = [i for i in infos if i.filename.startswith("assets/models/realistic_guns/") and i.filename.lower().endswith(".glb")]
               sfx = [i for i in infos if i.filename.startswith("assets/audio/default_sfx/") and i.filename.lower().endswith((".ogg", ".wav", ".mp3"))]
+              score_stems = [i for i in infos if i.filename.startswith("assets/audio/score_stems/") and i.filename.lower().endswith(".ogg")]
+              fonts = [i for i in infos if i.filename.startswith("assets/fonts/") and i.filename.lower().endswith(".ttf")]
               mp_task = [i for i in infos if i.filename == "assets/models/pose_landmarker_lite.task"]
               res_pngs = [i for i in infos if i.filename.startswith("res/") and i.filename.lower().endswith(".png")]
               res_xmls = [i for i in infos if i.filename.startswith("res/") and i.filename.lower().endswith(".xml")]
@@ -187,23 +189,29 @@ jobs:
               print(f"Guns GLBs (assets/models/guns/): {len(guns_glbs)}")
               print(f"Realistic Guns GLBs (assets/models/realistic_guns/): {len(realistic_glbs)}")
               print(f"Audio SFX/BGM (assets/audio/default_sfx/): {len(sfx)}")
+              print(f"Emotional Score Stems (assets/audio/score_stems/): {len(score_stems)}")
+              print(f"Bundled Google Fonts (assets/fonts/): {len(fonts)}")
               print(f"MediaPipe task: {len(mp_task)} ({sum(i.file_size for i in mp_task)/1024/1024:.2f} MB)")
               print(f"Compiled res/ PNGs (icons/assets): {len(res_pngs)} ({sum(i.file_size for i in res_pngs)/1024:.1f} KB), XMLs: {len(res_xmls)}")
 
               assert len(kenney_glbs) >= 19, f"Expected >= 19 Kenney GLBs, got {len(kenney_glbs)}"
               assert len(guns_glbs) >= 20, f"Expected >= 20 guns/ GLBs, got {len(guns_glbs)}"
               assert len(sfx) >= 100, f"Expected >= 100 SFX files, got {len(sfx)}"
+              assert len(score_stems) >= 10, f"Expected >= 10 score_stems files, got {len(score_stems)}"
+              assert len(fonts) >= 6, f"Expected >= 6 bundled TTF fonts, got {len(fonts)}"
               assert len(mp_task) == 1, "Missing pose_landmarker_lite.task"
               assert len(res_pngs) >= 15, f"Expected >= 15 compiled launcher icon PNGs (5 densities x 3), got {len(res_pngs)}"
-              print("ALL HARD APK ASSET & ICON PROOF CHECKS PASSED!")
+              print("ALL HARD APK ASSET, FONT, SCORE STEM & ICON PROOF CHECKS PASSED!")
           PY
 
-          echo "=== 6. AAPT2 COMPILED LAUNCHER ICON MAP (ALL DENSITIES) ==="
+          echo "=== 6. AAPT2 COMPILED LAUNCHER ICON & FONT MAP ==="
           "$AAPT2" dump resources "$RELEASE_APK_NAME" > release_resources.txt
           grep -A 5 "mipmap/ic_launcher" release_resources.txt | sed -n '1,40p'
           grep -qE "mipmap/ic_launcher([^_a-zA-Z0-9]|$)" release_resources.txt
           grep -qE "mipmap/ic_launcher_round([^_a-zA-Z0-9]|$)" release_resources.txt
           grep -qE "mipmap/ic_launcher_foreground([^_a-zA-Z0-9]|$)" release_resources.txt
+          grep -qE "font/teko_bold" release_resources.txt
+          grep -qE "font/chakra_petch_bold" release_resources.txt
 
           echo "=== 7. DEBUG APK ICON CHECK (UNSHORTENED PATHS) ==="
           unzip -l "$DEBUG_APK_NAME" | grep "ic_launcher" | sed -n '1,25p'
@@ -221,7 +229,7 @@ jobs:
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Custom Armax Launcher Icon + Verified Signing + Full Asset Bundle** — verified with **V1 + V2 + V3 APK signatures**, `zipalign -c -p 4`, `aapt2 dump badging` (`application-label:'Armax'`, `application-icon-*`, `minSdk=30`, `targetSdk=35`), `unzip -l` asset proof gate, and **16 KB page alignment** for **Android 11+ (OPPO F11, no ARCore)** through **Android 15 (iQOO Z10x)**.
+          **Major __TAG__ Upgrade: True 3D Filament Weapons + BGMI Tactical Gold UI + Horror-Inspired Emotional Audio Director + Combat "Juice & Kick" Polish** — verified with **V1 + V2 + V3 APK signatures**, `zipalign -c -p 4`, `aapt2 dump badging`, bundled asset/font/score-stem proof gates, and **16 KB page alignment** for **Android 11+ (OPPO F11, no ARCore)** through **Android 15 (iQOO Z10x)**.
 
           ---
 
@@ -232,28 +240,30 @@ jobs:
 
           ---
 
-          ## What's Fixed in __TAG__
-          - **Custom Armax App Logo:** Added full adaptive icon (`mipmap-anydpi-v26/ic_launcher{,_round}.xml` + seamless `#101318` gunmetal background) and PNG fallbacks across `mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, and `xxxhdpi` wired via `android:icon` and `android:roundIcon`.
-          - **Resource Protection:** Set `isShrinkResources = false` in release builds so icons, models, and SFX are never stripped.
-          - **Bundled Asset Proof:** Includes all **19** Kenney Blaster Kit `.glb` models (`blasterA.glb`–`blasterN.glb`, `clipA.glb`, `foamBulletA/B.glb`, `targetA/B.glb`), **35** real `.glb` guns in `assets/models/guns/` (plus `realistic_guns/` with Quaternius/Flat Guns/Low Poly packs), **121** curated SFX/BGM audio clips in `assets/audio/default_sfx/`, and bundled offline `pose_landmarker_lite.task`.
+          ## What's New in __TAG__
+          - **True 3D First-Person Filament Weapon Renderer (Zero 2D Sprites):** Every weapon (32+ guns + 19 Kenney Blaster Kit `.glb` meshes) renders in translucent first-person Filament PBR over CameraX 720p with 3-point studio lighting, 45ms dynamic muzzle flash light, 60 FPS spring recoil/reload/equip physics, brass/plasma shell ejection, and **live Build Your Blaster 3D `.glb` attachments** carried straight into combat!
+          - **Combat "Juice & Kick" Polish:** Weapon-class directional micro screen shake, tapered golden-orange ballistic tracers vs. neon Kenney plasma beams, radial impact spark bursts, expanding white body X-marker (`15ms` haptic tick), crimson/gold double-ring headshot X-marker + double-pulse haptic + `Teko-Bold` `"HEADSHOT!"` pop, brief `120ms` elimination edge flash, angled top-center Kill Banner with skull icon & Light Wars AR Tag Card, and sharp directional blood/plasma damage arcs.
+          - **BGMI Tactical Gold UI/UX & Fullscreen Overhaul:** Sticky immersive fullscreen (`SHORT_EDGES` cutout safe), bundled offline Google Fonts (`Teko`, `Chakra Petch`, `Oxanium`, `Rajdhani`), open 3D Hangar Lobby, frosted circular vector combat controls, radial-ammo Fire button, segmented Vitals Bar, compact expandable Scope Switcher pill, fading Top Compass Ribbon, and clean debug-overlay toggle in Settings.
+          - **Singleton `ArmaxEmotionalAudioDirector` & Horror-Inspired Adaptive Score:** Fixes BGM dropouts permanently (`ProcessLifecycleOwner` + zero audio-focus hijacking + 3 synchronized Media3 `ExoPlayer` vertical stems + 16-stream `SoundPool`). Features 6 dynamic emotional states (`Lobby`, `Loading`, `Stealth`, `Enemy Proximity Riser`, `Combat Drive`, `Panic / Low-HP Clutch`), `-4 dB` smart sidechain ducking, escalating multi-kill pitch, eerie zone siren, defeat/victory stingers, **10 offline score stems**, **heartbeat-synced low-HP crimson vignette**, and full SAF custom override support in Settings → Audio.
 
           ---
 
-          ## Key Features
-          - **Kenney Blaster Kit Hero Backbone:** Starter blaster, rotatable Lobby showcase with 3-point studio lighting, animated first-person recoil/reload rig, and 3 PBR finishes (`Kenney Clean Tactical`, `Cyber Phonk Neon`, `Promyth Gold/Mythic`).
-          - **Markerless MediaPipe Body Hit Detection:** Offline `pose_landmarker_lite.task`, Headshot/Torso/Limbs hitboxes, `0.6s` hit-stun frames, and adaptive **15/30 FPS OPPO F11 Thermal Saver**.
-          - **TDM Friendly-Fire Color Blocker & 15s Calibration Wizard:** HSV 5×5 torso sampling blocks teammate hits.
-          - **BGMI-Style Holographic Scopes & Custom HUD Editor:** `1x`–`8x` hybrid zoom, gyro parallax reticles, sniper sway + Hold Breath, drag-and-drop 14-control HUD editor (3 profiles).
-          - **Offline Hotspot LAN & QR Pairing:** TCP `7474` + UDP `7475` + PTT Radio `7476`, CameraX QR pairing, Quick-Chat wheel, optional ARCore & GPS Radar.
-          - **Modes & Economy:** FFA, TDM, Battle Royale, Solo/Co-op Drones & Boss, Zombie Survival, Medkit/Energy/DBNO/Revive/Recall, QR Tactical Stations, 10s Highlight Clip Recorder, custom `.glb`/audio/fonts, Coins/Diamonds/Tokens & 50-Tier Armax Pass.
+          ## Verified Bundled Contents
+          - **19** Kenney Blaster Kit `.glb` models (`assets/models/kenney_blasters/`)
+          - **35** real `.glb` firearm models (`assets/models/guns/` + `realistic_guns/`)
+          - **121** curated SFX/BGM clips (`assets/audio/default_sfx/`)
+          - **10** offline horror/tactical score stems & stingers (`assets/audio/score_stems/`)
+          - **6** bundled Google Fonts (`Teko`, `Chakra Petch`, `Oxanium`, `Rajdhani`)
+          - **1** offline MediaPipe Pose Landmarker (`pose_landmarker_lite.task`)
+          - Custom **Armax** adaptive launcher icon + PNG fallbacks across all 5 densities (`mdpi`–`xxxhdpi`)
 
           ---
 
           ## Credits & CC0 Attributions
           - **Creator:** **Armax — Made by promyth 74**
           - **3D Models:** Kenney Blaster Kit (CC0 1.0), Quaternius Ultimate Gun Pack (CC0), Ultimate Guns Pack GLB, Flat Guns East, Low Poly Weapons Pack.
-          - **Audio:** Snake's Authentic Gun Sounds, LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0), FREE FPS SFX Pack, Free Dynamic Loops.
-          - **Open-Source Tech:** Google MediaPipe, Android CameraX, Google ARCore, ZXing, Jetpack Compose, Room & DataStore.
+          - **Audio:** Snake's Authentic Gun Sounds, LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0), FREE FPS SFX Pack, Free Dynamic Loops, Armax Procedural Horror/Tactical Score Stems.
+          - **Fonts & Open-Source Tech:** Google Fonts (Teko, Chakra Petch, Oxanium, Rajdhani), Google Filament, AndroidX Media3 ExoPlayer, Google MediaPipe, Android CameraX, Google ARCore, ZXing, Jetpack Compose, Room & DataStore.
           EOF
           sed -i "s/__TAG__/${VERSION_TAG}/g" RELEASE_NOTES.md
 

@@ -105,6 +105,10 @@ class ArmaxEmotionalAudioDirector private constructor(
     private val _currentTension = MutableStateFlow(0.10f)
     val currentTension: StateFlow<Float> = _currentTension.asStateFlow()
 
+    /** Emits uptimeMillis on every lub-dub beat so HUD low-HP vignette pulses in exact sync. */
+    private val _heartbeatPulseMs = MutableStateFlow(0L)
+    val heartbeatPulseMs: StateFlow<Long> = _heartbeatPulseMs.asStateFlow()
+
     private var killStreakCount = 0
     private var lastKillTimeMs = -10_000L
     private var lastHeartbeatMs = 0L
@@ -353,6 +357,7 @@ class ArmaxEmotionalAudioDirector private constructor(
                 if (mix.heartbeatIntervalMs > 0L && mix.heartbeatGain > 0f) {
                     if (now - lastHeartbeatMs >= mix.heartbeatIntervalMs) {
                         lastHeartbeatMs = now
+                        _heartbeatPulseMs.value = now
                         val hbVol = (mix.heartbeatGain * settings.masterVolume * settings.horrorTensionVolume).coerceIn(0f, 1f)
                         playEvent(
                             event = AudioEventType.HEARTBEAT_SFX,

@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -162,6 +163,21 @@ private data class DamageIndicator(
     val createdMs: Long,
 )
 
+private data class ImpactSpark(
+    val id: Long,
+    val dx: Float,
+    val dy: Float,
+    val color: Color,
+    val createdMs: Long,
+)
+
+private data class KillBannerEvent(
+    val victimName: String,
+    val weaponName: String,
+    val isHeadshot: Boolean,
+    val tagSubtitle: String,
+)
+
 /**
  * Full landscape markerless AR combat viewport combining:
  * - CameraX 720p (1280x720) with hybrid hardware + digital crop zoom
@@ -179,6 +195,7 @@ fun ArCombatScreen(
     onExitToLobby: () -> Unit,
     squadMode: SquadSizeMode = SquadSizeMode.SQUAD,
     pbrSkin: com.promyth74.armax.render.KenneyPbrSkinPreset = com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
+    attachments: List<com.promyth74.armax.render.ChildAttachmentSpec> = emptyList(),
     onRecordMatchOutcome: (suspend (MatchSummaryStats) -> MatchRewardSummary)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -326,7 +343,12 @@ fun ArCombatScreen(
     val floatingDamages = remember { mutableStateListOf<FloatingDamage>() }
     val activeBeams = remember { mutableStateListOf<ActiveBeam>() }
     val damageArrows = remember { mutableStateListOf<DamageIndicator>() }
+    val impactSparks = remember { mutableStateListOf<ImpactSpark>() }
     val killFeed = remember { mutableStateListOf<String>() }
+    var screenShakeX by remember { mutableFloatStateOf(0f) }
+    var screenShakeY by remember { mutableFloatStateOf(0f) }
+    var elimFlashUntilMs by remember { mutableLongStateOf(0L) }
+    var activeKillBanner by remember { mutableStateOf<KillBannerEvent?>(null) }
 
     // Controllers
     val cameraController = remember { ArmaxCameraController(context) }
@@ -429,7 +451,30 @@ fun ArCombatScreen(
         cameraController.applyHardwareZoomRatio(smoothHwZoom)
     }
 
-    // Thermal state & FX cleanup heartbeat
+    val audioHeartbeatMs by audioDirector.heartbeatPulseMs.collectAsState()
+    var lastVignetteBeatMs by remember { mutableLongStateOf(0L) }
+    var heartbeatVignetteAlpha by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(audioHeartbeatMs) {
+        if (audioHeartbeatMs > 0L && (vitals.hp <= 25 || vitals.isDbno) && !matchEnded) {
+            lastVignetteBeatMs = SystemClock.uptimeMillis()
+            heartbeatVignetteAlpha = 0.72f
+            hapticsEngine.triggerLowHpHeartbeat(
+                hpPercent = (vitals.hp / 100f).coerceIn(0f, 1f),
+                enabled = settings.vibrationEnabled,
+                intensity = settings.vibrationIntensity,
+            )
+        }
+    }
+
+    LaunchedEffect(activeKillBanner) {
+        if (activeKillBanner != null) {
+            delay(2100L)
+            activeKillBanner = null
+        }
+    }
+
+    // Thermal state & snappy 30–60ms FX / screen shake cleanup heartbeat
     LaunchedEffect(settings.oppoF11ThermalSaverEnabled, isAds) {
         while (true) {
             val now = SystemClock.uptimeMillis()
@@ -440,11 +485,15 @@ fun ArCombatScreen(
             )
             recoilBloom = (recoilBloom * 0.80f).let { if (it < 0.01f) 0f else it }
             muzzleFlashAlpha = (muzzleFlashAlpha * 0.55f).let { if (it < 0.02f) 0f else it }
+            screenShakeX = (screenShakeX * 0.42f).let { if (kotlin.math.abs(it) < 0.2f) 0f else it }
+            screenShakeY = (screenShakeY * 0.42f).let { if (kotlin.math.abs(it) < 0.2f) 0f else it }
+            heartbeatVignetteAlpha = (heartbeatVignetteAlpha * 0.84f).let { if (it < 0.02f) 0f else it }
             floatingDamages.removeAll { now - it.createdMs > 950L }
-            activeBeams.removeAll { now - it.createdMs > 130L }
+            activeBeams.removeAll { now - it.createdMs > 150L }
             damageArrows.removeAll { now - it.createdMs > 1400L }
+            impactSparks.removeAll { now - it.createdMs > 280L }
             damageTick = now
-            delay(50L)
+            delay(32L)
         }
     }
 
@@ -816,6 +865,16 @@ fun ArCombatScreen(
                 val bloomStep = if (isAds) 0.24f else 0.55f
                 recoilBloom = (recoilBloom + bloomStep).coerceAtMost(if (isAds) 0.85f else 1.8f)
                 muzzleFlashAlpha = 1.0f
+                // Weapon-class scaled snappy 30–60ms directional micro screen shake
+                val shakeMag = when (equippedWeapon.category.uppercase()) {
+                    "SMG", "PISTOL" -> 3.8f
+                    "SHOTGUN", "SNIPER", "HEAVY" -> 13.5f
+                    else -> 6.8f
+                } * (if (isAds) 0.72f else 1.0f)
+                val sideSign = if ((now % 2L) == 0L) 1f else -1f
+                screenShakeX = sideSign * shakeMag * 0.65f
+                screenShakeY = -shakeMag
+
                 fpsWeaponView?.triggerFire()
                 playSfx("fire")
                 hapticsEngine.triggerWeaponPulse(
@@ -824,13 +883,34 @@ fun ArCombatScreen(
                     intensity = settings.vibrationIntensity,
                 )
 
+                val isPlasmaWeapon = equippedWeapon.category.equals("BLASTER", ignoreCase = true)
+                val tracerColor = if (isPlasmaWeapon) Color(pbrSkin.beamColorHex) else Color(0xFFFFB030)
                 activeBeams += ActiveBeam(
                     id = now,
-                    color = Color(pbrSkin.beamColorHex),
+                    color = tracerColor,
                     endX = 0.50f,
                     endY = 0.50f,
                     createdMs = now,
                 )
+
+                fun spawnImpactSparks(sparkCol: Color, count: Int = 8) {
+                    for (i in 0 until count) {
+                        val angle = (Math.PI * 2.0 * i / count).toFloat() + (now % 17L) * 0.04f
+                        val dist = 34f + (i % 3) * 18f
+                        impactSparks += ImpactSpark(now + 100L + i, cos(angle) * dist, sin(angle) * dist, sparkCol, now)
+                    }
+                }
+
+                fun triggerElimJuice(victim: String, isHs: Boolean, subtitle: String) {
+                    elimFlashUntilMs = now + 120L
+                    activeKillBanner = KillBannerEvent(
+                        victimName = victim,
+                        weaponName = equippedWeapon.displayName.uppercase(),
+                        isHeadshot = isHs,
+                        tagSubtitle = subtitle,
+                    )
+                    playSfx("kill")
+                }
 
                 // PvE Mode direct wave target hit checks (Drones & Zombies)
                 if (mode == GameMode.SOLO_DRONES && activeDrones.any { !it.isDefeated }) {
@@ -840,15 +920,24 @@ fun ArCombatScreen(
                     val updatedDrone = DroneWaveEngine.applyHit(hitDrone, equippedWeapon.baseDamage, isCore)
                     val dealt = if (isCore) equippedWeapon.baseDamage * 2 else equippedWeapon.baseDamage
                     damageDealt += dealt
+                    hitMarkerZone = if (isCore) HitZone.HEADSHOT else HitZone.TORSO
+                    hitMarkerTimerMs = now + 260L
+                    spawnImpactSparks(if (isCore) Color(0xFFFFDE40) else tracerColor)
+                    if (isCore) {
+                        hapticsEngine.triggerHeadshotDoublePulse(settings.vibrationEnabled, settings.vibrationIntensity)
+                    } else {
+                        hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
+                    }
                     playSfx(if (isCore) "headshot" else "hit")
-                    floatingDamages += FloatingDamage(now + 10, if (isCore) "-$dealt CORE!" else "-$dealt", if (isCore) palette.secondaryAccent else palette.hitmarker, 0.50f, 0.40f, now)
+                    floatingDamages += FloatingDamage(now + 10, if (isCore) "HEADSHOT! -$dealt" else "-$dealt", if (isCore) palette.secondaryAccent else palette.hitmarker, 0.50f, 0.40f, now)
                     activeDrones = activeDrones.toMutableList().also { it[targetIdx] = updatedDrone }
                     if (updatedDrone.isDefeated) {
                         kills += 1
                         if (isCore) headshots += 1
-                        playSfx("kill")
+                        val victimLbl = if (updatedDrone.isBoss) "BOSS DRONE W$currentWave" else "DRONE W$currentWave"
+                        triggerElimJuice(victimLbl, isCore, "EMP CORE ELIMINATION · PROMYTH 74")
                         if (updatedDrone.isBoss) triggerHighlightClip("BOSS_DRONE_W$currentWave")
-                        killFeed.add(0, "YOU [EMP] ${if (updatedDrone.isBoss) "BOSS DRONE" else "DRONE"} W$currentWave")
+                        killFeed.add(0, "YOU [EMP] $victimLbl")
                         if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
                         if (activeDrones.all { it.isDefeated }) {
                             currentWave += 1
@@ -864,13 +953,21 @@ fun ArCombatScreen(
                     val updatedZ = ZombieWaveEngine.applyHit(hitZ, equippedWeapon.baseDamage, isHs)
                     val dealt = if (isHs) (equippedWeapon.baseDamage * ZombieWaveEngine.HEADSHOT_MULTIPLIER).roundToInt() else equippedWeapon.baseDamage
                     damageDealt += dealt
+                    hitMarkerZone = if (isHs) HitZone.HEADSHOT else HitZone.TORSO
+                    hitMarkerTimerMs = now + 260L
+                    spawnImpactSparks(if (isHs) Color(0xFFE53935) else Color(0xFFFFDE40))
+                    if (isHs) {
+                        hapticsEngine.triggerHeadshotDoublePulse(settings.vibrationEnabled, settings.vibrationIntensity)
+                    } else {
+                        hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
+                    }
                     playSfx(if (isHs) "headshot" else "hit")
-                    floatingDamages += FloatingDamage(now + 11, if (isHs) "-$dealt HEADSHOT!" else "-$dealt", if (isHs) palette.headshot else palette.hitmarker, 0.50f, 0.40f, now)
+                    floatingDamages += FloatingDamage(now + 11, if (isHs) "HEADSHOT! -$dealt" else "-$dealt", if (isHs) palette.headshot else palette.hitmarker, 0.50f, 0.40f, now)
                     activeZombies = activeZombies.toMutableList().also { it[targetIdx] = updatedZ }
                     if (updatedZ.isDefeated) {
                         kills += 1
                         if (isHs) headshots += 1
-                        playSfx("kill")
+                        triggerElimJuice(updatedZ.name.uppercase(), isHs, "HORDE WAVE $currentWave · PROMYTH 74")
                         killFeed.add(0, "YOU [${if (isHs) "HS" else "KILL"}] ${updatedZ.name}")
                         if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
                         if (activeZombies.all { it.isDefeated }) {
@@ -931,11 +1028,17 @@ fun ArCombatScreen(
                                 val dmg = (equippedWeapon.baseDamage * eval.damageMultiplier).roundToInt()
                                 damageDealt += dmg
                                 hitMarkerZone = eval.zone
-                                hitMarkerTimerMs = now + 220L
+                                hitMarkerTimerMs = now + 260L
+                                spawnImpactSparks(if (eval.zone == HitZone.HEADSHOT) Color(0xFFFFDE40) else Color.White)
+                                if (eval.zone == HitZone.HEADSHOT) {
+                                    hapticsEngine.triggerHeadshotDoublePulse(settings.vibrationEnabled, settings.vibrationIntensity)
+                                } else {
+                                    hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
+                                }
                                 playSfx(if (eval.zone == HitZone.HEADSHOT) "headshot" else "hit")
                                 floatingDamages += FloatingDamage(
                                     id = now + 3,
-                                    text = if (eval.zone == HitZone.HEADSHOT) "-$dmg HEADSHOT!" else "-$dmg",
+                                    text = if (eval.zone == HitZone.HEADSHOT) "HEADSHOT! -$dmg" else "-$dmg",
                                     color = if (eval.zone == HitZone.HEADSHOT) palette.headshot else palette.hitmarker,
                                     startX = 0.50f,
                                     startY = 0.41f,
@@ -952,13 +1055,9 @@ fun ArCombatScreen(
                                         tagCardTitle = "ARMAX · PROMYTH 74",
                                         isHeadshot = true,
                                     )
-                                    hapticsEngine.triggerHeadshotDoublePulse(
-                                        enabled = settings.vibrationEnabled,
-                                        intensity = settings.vibrationIntensity,
-                                    )
                                     killFeed.add(0, "YOU [HEADSHOT] TARGET · ${dmg} DMG")
                                     if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
-                                    playSfx("kill")
+                                    triggerElimJuice("TARGET_07", true, "ARMAX TAG CARD · PROMYTH 74")
                                     triggerHighlightClip(if (kills >= 2) "MULTI_KILL_$kills" else "HEADSHOT_KILL")
                                     if (mode == GameMode.FREE_FOR_ALL && kills >= settings.ffaKillTarget) {
                                         finishMatch(true, 1)
@@ -1089,6 +1188,7 @@ fun ArCombatScreen(
                             modelAssetPath = equippedWeapon.modelAssetPath,
                             category = equippedWeapon.category,
                             skinPreset = pbrSkin,
+                            attachments = attachments,
                         )
                     }
                 },
@@ -1097,6 +1197,7 @@ fun ArCombatScreen(
                         modelAssetPath = equippedWeapon.modelAssetPath,
                         category = equippedWeapon.category,
                         skinPreset = pbrSkin,
+                        attachments = attachments,
                     )
                     view.isAds = isAds
                     view.isReloading = isReloading
@@ -1107,17 +1208,21 @@ fun ArCombatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        translationX = screenShakeX * 1.4f
+                        translationY = screenShakeY * 1.4f
                         // Stay 100% visible in 1x/1.25x Holo ADS (Light Wars AR); cross-fade out into 2x-8x full-screen optical lens
                         alpha = if (selectedScope.housing == ScopeHousingStyle.SNIPER_SCOPE) (1f - deepScopeBlend) else 1f
                     },
             )
         }
 
-        // 2. CUSTOM CANVAS AR OVERLAY: Hitboxes, Tracer Beams, Muzzle Flash, Brass/Plasma Particles, Light Wars AR & BGMI Optics, Damage Arrows
+        // 2. CUSTOM CANVAS AR OVERLAY: Hitboxes, Tapered Tracers, Sparks, Muzzle Flash, Optics, Hit-Markers, Heartbeat Vignette & Kill Flash
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    translationX = screenShakeX
+                    translationY = screenShakeY
                     compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                 },
         ) {
@@ -1162,21 +1267,39 @@ fun ArCombatScreen(
                 }
             }
 
-            // Active laser/tracer streaks from the animated 3D barrel tip straight toward the center reticle
+            // Tapered glowing tracer streaks (neon plasma for Kenney Blasters, golden-orange ballistic for realistic guns)
             activeBeams.forEach { beam ->
-                val age = ((damageTick - beam.createdMs) / 130f).coerceIn(0f, 1f)
+                val age = ((damageTick - beam.createdMs) / 150f).coerceIn(0f, 1f)
                 val alpha = (1f - age).coerceIn(0f, 1f)
-                drawLine(
-                    color = beam.color.copy(alpha = alpha * 0.92f),
-                    start = Offset(barrelX, barrelY),
-                    end = Offset(beam.endX * w, beam.endY * h),
-                    strokeWidth = (1f - age) * 7.5f + 2f,
+                val ex = beam.endX * w
+                val ey = beam.endY * h
+                val dx = ex - barrelX
+                val dy = ey - barrelY
+                val len = kotlin.math.hypot(dx, dy).coerceAtLeast(1f)
+                val nx = -dy / len
+                val ny = dx / len
+                val tailHalfW = (1f - age) * 6.5f + 1.5f
+                val tipHalfW = 1.2f
+                val tapered = Path().apply {
+                    moveTo(barrelX + nx * tailHalfW, barrelY + ny * tailHalfW)
+                    lineTo(ex + nx * tipHalfW, ey + ny * tipHalfW)
+                    lineTo(ex - nx * tipHalfW, ey - ny * tipHalfW)
+                    lineTo(barrelX - nx * tailHalfW, barrelY - ny * tailHalfW)
+                    close()
+                }
+                drawPath(
+                    path = tapered,
+                    brush = Brush.linearGradient(
+                        colors = listOf(beam.color.copy(alpha = alpha * 0.25f), beam.color.copy(alpha = alpha * 0.95f), Color.White.copy(alpha = alpha)),
+                        start = Offset(barrelX, barrelY),
+                        end = Offset(ex, ey),
+                    ),
                 )
                 drawLine(
                     color = Color.White.copy(alpha = alpha),
                     start = Offset(barrelX, barrelY),
-                    end = Offset(beam.endX * w, beam.endY * h),
-                    strokeWidth = 2.2f,
+                    end = Offset(ex, ey),
+                    strokeWidth = 2.0f,
                 )
             }
 
@@ -1359,18 +1482,37 @@ fun ArCombatScreen(
                 drawCircle(col, 2.2f, Offset(cx, cy))
             }
 
-            // White / Red Hit Markers
-            if (showHitMarker) {
-                val hmColor = if (hitMarkerZone == HitZone.HEADSHOT) palette.headshot else palette.hitmarker
-                val d = 14f
-                val g = 5f
-                drawLine(hmColor, Offset(cx - d, cy - d), Offset(cx - g, cy - g), 3.5f)
-                drawLine(hmColor, Offset(cx + d, cy - d), Offset(cx + g, cy - g), 3.5f)
-                drawLine(hmColor, Offset(cx - d, cy + d), Offset(cx - g, cy + g), 3.5f)
-                drawLine(hmColor, Offset(cx + d, cy + d), Offset(cx + g, cy + g), 3.5f)
+            // Impact Spark Bursts
+            impactSparks.forEach { sp ->
+                val age = ((damageTick - sp.createdMs) / 280f).coerceIn(0f, 1f)
+                val alpha = (1f - age).coerceIn(0f, 1f)
+                val sx = cx + sp.dx * age
+                val sy = cy + sp.dy * age
+                val tailX = cx + sp.dx * (age * 0.55f)
+                val tailY = cy + sp.dy * (age * 0.55f)
+                drawLine(sp.color.copy(alpha = alpha), Offset(tailX, tailY), Offset(sx, sy), strokeWidth = (1f - age) * 3.8f + 1f)
+                drawCircle(Color.White.copy(alpha = alpha), radius = (1f - age) * 3.2f + 0.8f, center = Offset(sx, sy))
             }
 
-            // Directional Damage Edge Arrows (red) around crosshair
+            // Animated Hit-Confirm X-Marker (Body: expanding crisp white; Headshot: crimson/gold double-ring X)
+            if (showHitMarker) {
+                val hmAge = (1f - ((hitMarkerTimerMs - damageTick) / 260f).coerceIn(0f, 1f))
+                val expand = 1f + hmAge * 0.45f
+                val isHs = hitMarkerZone == HitZone.HEADSHOT
+                val hmColor = if (isHs) Color(0xFFFFDE40) else Color.White
+                val d = 14f * expand
+                val g = 5.5f * expand
+                if (isHs) {
+                    drawCircle(Color(0xFFE53935).copy(alpha = (1f - hmAge) * 0.92f), radius = 22f * expand, center = Offset(cx, cy), style = Stroke(3.2f))
+                    drawCircle(Color(0xFFFFDE40).copy(alpha = (1f - hmAge) * 0.90f), radius = 15f * expand, center = Offset(cx, cy), style = Stroke(2.2f))
+                }
+                drawLine(hmColor, Offset(cx - d, cy - d), Offset(cx - g, cy - g), if (isHs) 4.2f else 3.4f)
+                drawLine(hmColor, Offset(cx + d, cy - d), Offset(cx + g, cy - g), if (isHs) 4.2f else 3.4f)
+                drawLine(hmColor, Offset(cx - d, cy + d), Offset(cx - g, cy + g), if (isHs) 4.2f else 3.4f)
+                drawLine(hmColor, Offset(cx + d, cy + d), Offset(cx + g, cy + g), if (isHs) 4.2f else 3.4f)
+            }
+
+            // Sharp Directional Damage Blood/Plasma Arcs on screen edge facing attacker
             if (settings.directionalDamageArrows) {
                 damageArrows.forEach { arrow ->
                     val alpha = (1f - ((damageTick - arrow.createdMs) / 1400f)).coerceIn(0f, 1f)
@@ -1382,9 +1524,44 @@ fun ArCombatScreen(
                             lineTo(cx + 12f, arcTop)
                             close()
                         }
-                        drawPath(path, color = palette.primaryAccent.copy(alpha = alpha * 0.9f))
+                        drawPath(path, color = Color(0xFFE53935).copy(alpha = alpha * 0.92f))
+                        drawArc(
+                            color = Color(0xFFE53935).copy(alpha = alpha * 0.72f),
+                            startAngle = -118f,
+                            sweepAngle = 56f,
+                            useCenter = false,
+                            topLeft = Offset(cx - minOf(w, h) * 0.44f, cy - minOf(w, h) * 0.44f),
+                            size = Size(minOf(w, h) * 0.88f, minOf(w, h) * 0.88f),
+                            style = Stroke(width = 16f * alpha + 4f),
+                        )
                     }
                 }
+            }
+
+            // Horror-Style Low-HP (<25%) / DBNO Dark Crimson Vignette synced to ArmaxEmotionalAudioDirector heartbeat!
+            val lowHpDanger = (vitals.hp <= 25 || vitals.isDbno) && !matchEnded
+            if (lowHpDanger || heartbeatVignetteAlpha > 0.03f) {
+                val baseDark = if (lowHpDanger) 0.28f else 0f
+                val vigAlpha = (baseDark + heartbeatVignetteAlpha * 0.56f).coerceIn(0f, 0.78f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, Color(0xFF4A0008).copy(alpha = vigAlpha * 0.65f), Color(0xFFE53935).copy(alpha = vigAlpha)),
+                        center = Offset(cx, cy),
+                        radius = maxOf(w, h) * 0.62f,
+                    ),
+                )
+            }
+
+            // Brief 120ms Elimination Edge Flash (crimson/gold burst on kill)
+            if (damageTick < elimFlashUntilMs) {
+                val flashT = ((elimFlashUntilMs - damageTick) / 120f).coerceIn(0f, 1f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, Color(0xFFFFDE40).copy(alpha = flashT * 0.22f), Color(0xFFE53935).copy(alpha = flashT * 0.42f)),
+                        center = Offset(cx, cy),
+                        radius = maxOf(w, h) * 0.58f,
+                    ),
+                )
             }
         }
 
@@ -1407,21 +1584,90 @@ fun ArCombatScreen(
             }
         }
 
-        // 3. FLOATING 2.5D DAMAGE NUMBERS
+        // 3. FLOATING 2.5D DAMAGE NUMBERS (bold Teko-Bold on HEADSHOT!)
         floatingDamages.forEach { fd ->
             val age = ((damageTick - fd.createdMs) / 950f).coerceIn(0f, 1f)
+            val isHsText = fd.text.contains("HEADSHOT")
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset { IntOffset(x = 0, y = (-40 - age * 90).roundToInt()) }
-                    .graphicsLayer { alpha = (1f - age).coerceIn(0f, 1f) },
+                    .offset { IntOffset(x = 0, y = (-40 - age * 92).roundToInt()) }
+                    .graphicsLayer {
+                        alpha = (1f - age).coerceIn(0f, 1f)
+                        val pop = if (isHsText && age < 0.18f) 1.25f - age else 1f
+                        scaleX = pop
+                        scaleY = pop
+                    },
             ) {
                 Text(
                     text = fd.text,
-                    color = fd.color,
-                    fontSize = if (fd.text.contains("HEADSHOT")) 16.sp else 13.sp,
-                    fontWeight = FontWeight.Black,
+                    color = if (isHsText) Color(0xFFFFDE40) else fd.color,
+                    fontFamily = if (isHsText) ArmaxFonts.DisplayTeko else ArmaxFonts.HudChakra,
+                    fontSize = if (isHsText) 26.sp else 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = if (isHsText) 1.2.sp else 0.sp,
                 )
+            }
+        }
+
+        // 3.5 ANGLED TOP-CENTER KILL BANNER (Skull icon + Weapon name + Light Wars AR Tag Card)
+        AnimatedVisibility(
+            visible = activeKillBanner != null && !matchEnded,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .displayCutoutPadding()
+                .padding(top = 58.dp),
+        ) {
+            activeKillBanner?.let { kb ->
+                Row(
+                    modifier = Modifier
+                        .clip(ChamferedTacticalShape(8.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xE6090907),
+                                    if (kb.isHeadshot) Color(0xE64A0A0E) else Color(0xE61F1909),
+                                    Color(0xE6090907),
+                                ),
+                            ),
+                        )
+                        .border(
+                            1.5.dp,
+                            if (kb.isHeadshot) Color(0xFFFFDE40) else BgmiColors.BattlegroundGold,
+                            ChamferedTacticalShape(8.dp),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Crisp vector skull icon
+                    Canvas(modifier = Modifier.size(22.dp)) {
+                        val skullCol = if (kb.isHeadshot) Color(0xFFFFDE40) else Color.White
+                        drawCircle(skullCol, radius = size.minDimension * 0.36f, center = Offset(size.width * 0.5f, size.height * 0.40f))
+                        drawRect(skullCol, topLeft = Offset(size.width * 0.30f, size.height * 0.56f), size = Size(size.width * 0.40f, size.height * 0.28f))
+                        drawCircle(Color(0xFF090907), radius = size.minDimension * 0.09f, center = Offset(size.width * 0.37f, size.height * 0.40f))
+                        drawCircle(Color(0xFF090907), radius = size.minDimension * 0.09f, center = Offset(size.width * 0.63f, size.height * 0.40f))
+                    }
+                    Column {
+                        Text(
+                            text = if (kb.isHeadshot) "HEADSHOT ELIMINATION · ${kb.victimName}" else "ELIMINATED · ${kb.victimName}",
+                            color = if (kb.isHeadshot) Color(0xFFFFDE40) else Color.White,
+                            fontFamily = ArmaxFonts.DisplayTeko,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                        )
+                        Text(
+                            text = "${kb.weaponName}  •  ${kb.tagSubtitle}",
+                            color = BgmiColors.TextSecondary,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
         }
 

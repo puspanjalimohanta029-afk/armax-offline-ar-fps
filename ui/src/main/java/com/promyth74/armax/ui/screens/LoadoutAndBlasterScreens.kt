@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -294,6 +295,7 @@ fun BuildBlasterContent(
     wallet: WalletState,
     ownedIds: Set<String>,
     onEquipBlaster: (String) -> Unit,
+    onAttachmentsChanged: (List<com.promyth74.armax.render.ChildAttachmentSpec>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -474,6 +476,9 @@ fun BuildBlasterContent(
                         com.promyth74.armax.render.ChildAttachmentSpec(path, part.socket)
                     }
                 }
+            }
+            LaunchedEffect(childAttachments) {
+                onAttachmentsChanged(childAttachments)
             }
             BlasterShowcaseStage(
                 weapon = activeWeapon.toWeaponModelAsset(),
