@@ -104,7 +104,7 @@ jobs:
           rm -f Armax-v1.0-aligned.apk
 
           echo "=== VERIFY RELEASE SIGNATURE (MUST BE V1+V2+V3 TRUE) ==="
-          "$APKSIGNER" verify --verbose --print-certs Armax-v1.0-release-signed.apk | tee release_sig.txt
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 Armax-v1.0-release-signed.apk | tee release_sig.txt
           grep -q "Verified using v1 scheme (JAR signing): true" release_sig.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" release_sig.txt
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" release_sig.txt

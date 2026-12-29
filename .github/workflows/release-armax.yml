@@ -142,7 +142,7 @@ jobs:
           cp "$SIGNED_APK_NAME" "$APK_NAME"
 
           echo "=== APKSIGNER VERIFY (V1 + V2 + V3 MANDATORY) ==="
-          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK_NAME" | tee release_sig.txt
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 "$SIGNED_APK_NAME" | tee release_sig.txt
           grep -q "Verified using v1 scheme (JAR signing): true" release_sig.txt
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" release_sig.txt
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" release_sig.txt
