@@ -1,0 +1,107 @@
+name: Build Armax APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      build_release:
+        description: "Also build Release APK (Armax-v1.0-promyth74.apk)"
+        required: false
+        default: true
+        type: boolean
+      sign_release:
+        description: "Sign Release APK (uses secrets if set, or auto-generated local keystore)"
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK (API 35)
+        run: |
+          SDKMANAGER=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle with cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle Wrapper executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests & build Debug APK
+        run: ./gradlew test assembleDebug --stacktrace
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Armax-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Prepare Release Keystore (optional)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true && inputs.sign_release == true }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="${GITHUB_WORKSPACE}/app/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            STORE_PASS="${SECRET_STORE_PASSWORD:-armaxpromyth74}"
+            ALIAS="${SECRET_KEY_ALIAS:-armax}"
+            KEY_PASS="${SECRET_KEY_PASSWORD:-$STORE_PASS}"
+          else
+            STORE_PASS="armaxpromyth74"
+            ALIAS="armax"
+            KEY_PASS="armaxpromyth74"
+            keytool -genkeypair \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE_PATH" \
+              -alias "$ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=Armax, OU=promyth74, O=promyth74, L=Offline, S=IN, C=IN"
+          fi
+          {
+            echo "RELEASE_STORE_FILE=${KEYSTORE_PATH}"
+            echo "RELEASE_STORE_PASSWORD=${STORE_PASS}"
+            echo "RELEASE_KEY_ALIAS=${ALIAS}"
+            echo "RELEASE_KEY_PASSWORD=${KEY_PASS}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Release APK (Armax-v1.0-promyth74.apk)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true }}
+        run: |
+          ./gradlew assembleRelease --stacktrace
+          SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$SRC_APK" Armax-v1.0-promyth74.apk
+          ls -lh Armax-v1.0-promyth74.apk
+
+      - name: Upload Release APK artifact
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Armax-v1.0-promyth74
+          path: Armax-v1.0-promyth74.apk
+          if-no-files-found: error
