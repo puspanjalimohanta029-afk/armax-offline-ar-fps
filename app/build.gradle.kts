@@ -78,9 +78,9 @@ android {
         disable += "NullSafeMutableLiveData"
     }
 
-    // Keep ML models, 3D glb/gltf assets, and SoundPool WAV/OGG uncompressed for fast mmap loading.
+    // Keep ML models, 3D glb/gltf assets, and SoundPool/BGM audio uncompressed for fast mmap loading.
     androidResources {
-        noCompress += listOf("task", "tflite", "glb", "gltf", "wav", "ogg")
+        noCompress += listOf("task", "tflite", "glb", "gltf", "wav", "ogg", "mp3")
     }
 
     // Android 15: 16 KB memory page alignment for native .so libraries.

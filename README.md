@@ -23,11 +23,12 @@
 
 ## Assets & Documentation
 - **Design & Research:** [`references/design_and_architecture.md`](references/design_and_architecture.md)
-- **UI References (7 screenshots):** `references/ui_screenshots/`
+- **Complete Assets Manifest:** [`references/assets_manifest.md`](references/assets_manifest.md)
+- **UI References (7 unique screenshots):** `references/ui_screenshots/`
 - **3D Models (415 files, 15.28 MB):**
   - Core backbone: `app/src/main/assets/models/kenney_blasters/` (Kenney Blaster Kit, CC0)
   - Realistic packs: `app/src/main/assets/models/realistic_guns/` (`quaternius`, `ultimate_glb` [deduplicated], `flat_east`, `low_poly_pack`, `low_poly_assets`, `obj`)
-- **Audio SFX (24 curated WAV clips, 4.94 MB):** `app/src/main/assets/audio/default_sfx/`
+- **Categorized Audio Suite (121 clips, 3.71 MB across 6 folders):** `app/src/main/assets/audio/default_sfx/{weapons,mechanics,combat_feedback,tactical_items,pve_enemies,ui_and_bgm}/`
 - **Raw FBX Archives:** `raw_assets/` (not bundled inside the APK)
 
 ## Build & CI
