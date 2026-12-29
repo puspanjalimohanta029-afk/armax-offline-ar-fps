@@ -21,15 +21,22 @@ object CustomAssetsManager {
         if (!exists()) mkdirs()
     }
 
-    fun copyUriToCustomUi(context: Context, uri: Uri, targetBaseName: String): Pair<String, String>? {
+    fun copyUriToCustomUi(context: Context, uri: Uri, targetBaseName: String): Pair<String, String>? =
+        copyUriToSubfolder(context, uri, ArmaxBrand.CUSTOM_UI_DIR, targetBaseName)
+
+    fun copyUriToSubfolder(
+        context: Context,
+        uri: Uri,
+        subfolder: String,
+        targetBaseName: String,
+    ): Pair<String, String>? {
         return runCatching {
             val displayName = resolveDisplayName(context, uri) ?: targetBaseName
             val ext = displayName.substringAfterLast('.', missingDelimiterValue = "")
                 .lowercase()
                 .takeIf { it.isNotEmpty() && it.length <= 5 }
                 ?: "bin"
-            val dir = customUiDir(context)
-            // Remove older file variants sharing the same base slot
+            val dir = File(context.filesDir, subfolder).apply { if (!exists()) mkdirs() }
             dir.listFiles()?.forEach { f ->
                 if (f.name.startsWith("${targetBaseName}.")) f.delete()
             }
@@ -42,7 +49,13 @@ object CustomAssetsManager {
     }
 
     fun clearCustomSlot(context: Context, targetBaseName: String) {
-        customUiDir(context).listFiles()?.forEach { f ->
+        clearSubfolderSlot(context, ArmaxBrand.CUSTOM_UI_DIR, targetBaseName)
+    }
+
+    fun clearSubfolderSlot(context: Context, subfolder: String, targetBaseName: String) {
+        val dir = File(context.filesDir, subfolder)
+        if (!dir.isDirectory) return
+        dir.listFiles()?.forEach { f ->
             if (f.name.startsWith("${targetBaseName}.")) f.delete()
         }
     }

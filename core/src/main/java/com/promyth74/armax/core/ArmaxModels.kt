@@ -249,12 +249,14 @@ data class ArmaxSettings(
     val sfxVolume: Float = 0.85f,
     val uiVolume: Float = 0.70f,
     val voiceCalloutsVolume: Float = 0.90f,
-    // Controls
+    // Controls & Haptics
     val gyroAimEnabled: Boolean = true,
     val gyroSensitivity: Float = 1.0f,
     val touchSensitivity: Float = 1.0f,
     val autoFireEnabled: Boolean = false,
     val controlLayoutPreset: ControlLayoutPreset = ControlLayoutPreset.THREE_FINGER,
+    val vibrationEnabled: Boolean = true,
+    val vibrationIntensity: VibrationIntensity = VibrationIntensity.MEDIUM,
     // Sensors & Calibration
     val autoArCoreIfAvailable: Boolean = true,
     val compassFusionEnabled: Boolean = true,
@@ -266,4 +268,6 @@ data class ArmaxSettings(
     // Theme & Custom Assets
     val theme: ArmaxThemeConfig = ArmaxThemeConfig(),
     val loading: CustomLoadingConfig = CustomLoadingConfig(),
+    val customModels: Map<String, CustomModelBinding> = emptyMap(),
+    val customAudio: Map<String, CustomAudioEntry> = emptyMap(),
 )

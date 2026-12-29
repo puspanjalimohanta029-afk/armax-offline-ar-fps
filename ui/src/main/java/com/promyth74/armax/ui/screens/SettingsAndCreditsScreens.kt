@@ -42,12 +42,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promyth74.armax.core.ArmaxBrand
+import com.promyth74.armax.core.ArmaxHapticsEngine
 import com.promyth74.armax.core.ArmaxSettings
 import com.promyth74.armax.core.ControlLayoutPreset
 import com.promyth74.armax.core.FpsLimit
 import com.promyth74.armax.core.GraphicsPreset
+import com.promyth74.armax.core.HapticProfile
 import com.promyth74.armax.core.TacticalFontOption
 import com.promyth74.armax.core.TeamColor
+import com.promyth74.armax.core.VibrationIntensity
 import com.promyth74.armax.render.RenderBackend
 import com.promyth74.armax.ui.components.SettingsSliderRow
 import com.promyth74.armax.ui.components.SettingsStepperRow
@@ -341,6 +344,49 @@ fun SettingsContent(
                                 draft = draft.copy(touchSensitivity = it)
                             }
                         }
+                        item {
+                            ToggleStepper("Master Vibration / Haptics", draft.vibrationEnabled) {
+                                draft = draft.copy(vibrationEnabled = it)
+                            }
+                        }
+                        item {
+                            val levels = VibrationIntensity.entries
+                            val idx = levels.indexOf(draft.vibrationIntensity).coerceAtLeast(0)
+                            SettingsStepperRow(
+                                label = "Haptic Intensity",
+                                value = draft.vibrationIntensity.label,
+                                onPrevious = { draft = draft.copy(vibrationIntensity = levels[(idx - 1 + levels.size) % levels.size]) },
+                                onNext = { draft = draft.copy(vibrationIntensity = levels[(idx + 1) % levels.size]) },
+                            )
+                        }
+                        item {
+                            val haptics = remember { ArmaxHapticsEngine(context) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                TacticalButton(
+                                    text = "TEST 20ms",
+                                    filled = false,
+                                    onClick = { haptics.triggerWeaponPulse(HapticProfile.LIGHT_20MS, draft.vibrationEnabled, draft.vibrationIntensity) },
+                                )
+                                TacticalButton(
+                                    text = "TEST 45ms",
+                                    filled = false,
+                                    onClick = { haptics.triggerWeaponPulse(HapticProfile.MEDIUM_45MS, draft.vibrationEnabled, draft.vibrationIntensity) },
+                                )
+                                TacticalButton(
+                                    text = "TEST 90ms",
+                                    filled = false,
+                                    onClick = { haptics.triggerWeaponPulse(HapticProfile.HEAVY_90MS, draft.vibrationEnabled, draft.vibrationIntensity) },
+                                )
+                                TacticalButton(
+                                    text = "HEADSHOT",
+                                    accentColor = palette.secondaryAccent,
+                                    onClick = { haptics.triggerHeadshotDoublePulse(draft.vibrationEnabled, draft.vibrationIntensity) },
+                                )
+                            }
+                        }
                     }
 
                     SettingsTab.THEME -> {
@@ -503,69 +549,112 @@ fun SettingsContent(
 
                     SettingsTab.CUSTOM_ASSETS -> {
                         item {
-                            CustomAssetSlotRow(
-                                title = "Custom Loading Background Image",
-                                subtitle = draft.loading.customBgImagePath?.substringAfterLast('/') ?: "Default topographic tactical backdrop",
-                                onImport = { bgImagePicker.launch(arrayOf("image/*")) },
-                                onClear = {
-                                    CustomAssetsManager.clearCustomSlot(context, "loading_bg")
-                                    draft = draft.copy(loading = draft.loading.copy(customBgImagePath = null))
-                                    onNotify("Reset loading background to default.")
-                                },
-                            )
-                        }
-                        item {
-                            CustomAssetSlotRow(
-                                title = "Custom Loading Music (.mp3/.ogg/.wav)",
-                                subtitle = draft.loading.customMusicPath?.substringAfterLast('/') ?: "Default bundled lobby loop",
-                                onImport = { loadingMusicPicker.launch(arrayOf("audio/*")) },
-                                onClear = {
-                                    CustomAssetsManager.clearCustomSlot(context, "loading_bgm")
-                                    draft = draft.copy(loading = draft.loading.copy(customMusicPath = null))
-                                    onNotify("Reset loading music to default.")
-                                },
-                            )
-                        }
-                        item {
-                            CustomAssetSlotRow(
-                                title = "Custom Typography Font (.ttf/.otf)",
-                                subtitle = draft.theme.customFontName ?: "Built-in: ${draft.theme.fontOption.label}",
-                                onImport = { fontPicker.launch(arrayOf("font/*", "application/octet-stream", "*/*")) },
-                                onClear = {
-                                    CustomAssetsManager.clearCustomSlot(context, "custom_font")
-                                    draft = draft.copy(
-                                        theme = draft.theme.copy(
-                                            fontOption = TacticalFontOption.TACTICAL_SANS,
-                                            customFontPath = null,
-                                            customFontName = null,
-                                        ),
+                            var subTab by remember { mutableStateOf("LOADING") }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(
+                                    "LOADING" to "LOADING & FONT",
+                                    "MODELS" to "3D MODELS (.GLB)",
+                                    "AUDIO" to "CUSTOM AUDIO",
+                                ).forEach { (key, label) ->
+                                    val active = subTab == key
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (active) palette.secondaryAccent else palette.background)
+                                            .border(1.dp, if (active) palette.secondaryAccent else palette.hairline, RoundedCornerShape(4.dp))
+                                            .clickable { subTab = key }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            color = if (active) Color(0xFF111318) else palette.textSecondary,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Black,
+                                        )
+                                    }
+                                }
+                            }
+
+                            when (subTab) {
+                                "LOADING" -> {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        CustomAssetSlotRow(
+                                            title = "Custom Loading Background Image",
+                                            subtitle = draft.loading.customBgImagePath?.substringAfterLast('/') ?: "Default topographic tactical backdrop",
+                                            onImport = { bgImagePicker.launch(arrayOf("image/*")) },
+                                            onClear = {
+                                                CustomAssetsManager.clearCustomSlot(context, "loading_bg")
+                                                draft = draft.copy(loading = draft.loading.copy(customBgImagePath = null))
+                                                onNotify("Reset loading background to default.")
+                                            },
+                                        )
+                                        CustomAssetSlotRow(
+                                            title = "Custom Loading Music (.mp3/.ogg/.wav)",
+                                            subtitle = draft.loading.customMusicPath?.substringAfterLast('/') ?: "Default bundled lobby loop",
+                                            onImport = { loadingMusicPicker.launch(arrayOf("audio/*")) },
+                                            onClear = {
+                                                CustomAssetsManager.clearCustomSlot(context, "loading_bgm")
+                                                draft = draft.copy(loading = draft.loading.copy(customMusicPath = null))
+                                                onNotify("Reset loading music to default.")
+                                            },
+                                        )
+                                        CustomAssetSlotRow(
+                                            title = "Custom Typography Font (.ttf/.otf)",
+                                            subtitle = draft.theme.customFontName ?: "Built-in: ${draft.theme.fontOption.label}",
+                                            onImport = { fontPicker.launch(arrayOf("font/*", "application/octet-stream", "*/*")) },
+                                            onClear = {
+                                                CustomAssetsManager.clearCustomSlot(context, "custom_font")
+                                                draft = draft.copy(
+                                                    theme = draft.theme.copy(
+                                                        fontOption = TacticalFontOption.TACTICAL_SANS,
+                                                        customFontPath = null,
+                                                        customFontName = null,
+                                                    ),
+                                                )
+                                                onNotify("Reset font to Tactical Sans.")
+                                            },
+                                        )
+                                        Text(
+                                            text = "CUSTOM LOADING SCREEN TIP TEXT",
+                                            color = palette.textPrimary,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        OutlinedTextField(
+                                            value = draft.loading.customTipText,
+                                            onValueChange = { draft = draft.copy(loading = draft.loading.copy(customTipText = it)) },
+                                            placeholder = { Text("Enter your custom squad tip shown while loading...", fontSize = 10.sp) },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = palette.secondaryAccent,
+                                                unfocusedBorderColor = palette.hairline,
+                                                focusedTextColor = palette.textPrimary,
+                                                unfocusedTextColor = palette.textPrimary,
+                                            ),
+                                        )
+                                    }
+                                }
+
+                                "MODELS" -> {
+                                    Custom3dModelManagerPanel(
+                                        customModels = draft.customModels,
+                                        onUpdateModels = { draft = draft.copy(customModels = it) },
+                                        onNotify = onNotify,
                                     )
-                                    onNotify("Reset font to Tactical Sans.")
-                                },
-                            )
-                        }
-                        item {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "CUSTOM LOADING SCREEN TIP TEXT",
-                                color = palette.textPrimary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            OutlinedTextField(
-                                value = draft.loading.customTipText,
-                                onValueChange = { draft = draft.copy(loading = draft.loading.copy(customTipText = it)) },
-                                placeholder = { Text("Enter your custom squad tip shown while loading...", fontSize = 10.sp) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = palette.secondaryAccent,
-                                    unfocusedBorderColor = palette.hairline,
-                                    focusedTextColor = palette.textPrimary,
-                                    unfocusedTextColor = palette.textPrimary,
-                                ),
-                            )
+                                }
+
+                                "AUDIO" -> {
+                                    CustomAudioManagerPanel(
+                                        customAudio = draft.customAudio,
+                                        onUpdateAudio = { draft = draft.copy(customAudio = it) },
+                                        onNotify = onNotify,
+                                    )
+                                }
+                            }
                         }
                     }
 

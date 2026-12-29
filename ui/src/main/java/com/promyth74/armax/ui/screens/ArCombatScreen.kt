@@ -78,8 +78,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.promyth74.armax.core.ArmaxAudioCatalog
+import com.promyth74.armax.core.ArmaxHapticsEngine
 import com.promyth74.armax.core.ArmaxSettings
 import com.promyth74.armax.core.GameMode
+import com.promyth74.armax.core.HapticProfile
 import com.promyth74.armax.core.TeamColor
 import com.promyth74.armax.core.WeaponModelAsset
 import com.promyth74.armax.radar.DamageDirectionCalculator
@@ -335,6 +337,15 @@ fun ArCombatScreen(
     }
     val activeBounds = latestPose?.bounds ?: if (simTargetEnabled) HitBoxEvaluator.extractTargetBounds(simPose) else null
 
+    val hapticsEngine = remember { ArmaxHapticsEngine(context) }
+    val weaponHapticProfile = remember(equippedWeapon.category) {
+        when (equippedWeapon.category) {
+            "SMG", "PISTOL" -> HapticProfile.LIGHT_20MS
+            "SHOTGUN", "SNIPER", "HEAVY" -> HapticProfile.HEAVY_90MS
+            else -> HapticProfile.MEDIUM_45MS
+        }
+    }
+
     val playSfx: (String) -> Unit = { key ->
         val id = soundIds[key] ?: 0
         if (id != 0) soundPool.play(id, settings.sfxVolume, settings.sfxVolume, 1, 0, 1.0f)
@@ -366,6 +377,11 @@ fun ArCombatScreen(
                 recoilBloom = (recoilBloom + 0.55f).coerceAtMost(1.8f)
                 muzzleFlashAlpha = 1.0f
                 playSfx("fire")
+                hapticsEngine.triggerWeaponPulse(
+                    profile = weaponHapticProfile,
+                    enabled = settings.vibrationEnabled,
+                    intensity = settings.vibrationIntensity,
+                )
 
                 activeBeams += ActiveBeam(
                     id = now,
@@ -434,6 +450,10 @@ fun ArCombatScreen(
                                 createdMs = now,
                             )
                             if (eval.zone == HitZone.HEADSHOT) {
+                                hapticsEngine.triggerHeadshotDoublePulse(
+                                    enabled = settings.vibrationEnabled,
+                                    intensity = settings.vibrationIntensity,
+                                )
                                 killFeed.add(0, "YOU [HEADSHOT] TARGET · ${dmg} DMG")
                                 if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
                                 playSfx("kill")

@@ -284,8 +284,10 @@ private fun LoadoutSlotCard(
 }
 
 /**
- * Modular "Build Your Blaster" workbench centered on the Kenney Blaster Kit
- * with live attachment stat deltas, beam colors, rarity tint, and 3D rotatable showcase.
+ * Exact Light Wars AR "Build Your Blaster" workbench:
+ * - Full 32-weapon roster loaded from assets/data/weapons_catalog.json
+ * - 3 custom PBR graphical skins per weapon (96 variants)
+ * - 6 modular attachment & cosmetic slots with dynamic stat recalculation
  */
 @Composable
 fun BuildBlasterContent(
@@ -294,44 +296,87 @@ fun BuildBlasterContent(
     onEquipBlaster: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val palette = LocalArmaxPalette.current
-    val weapons = ArmaxAssetCatalog.allWeapons
-    val activeWeapon = weapons.firstOrNull { it.id == wallet.equippedBlasterId } ?: weapons.first()
+    val catalog = remember { com.promyth74.armax.core.WeaponsCatalogLoader.loadFromAssets(context) }
+    val allWeapons = catalog.weapons
 
-    var equippedOptic by remember { mutableStateOf(ArmaxAssetCatalog.defaultAttachments.first { it.slot == AttachmentSlot.OPTIC }) }
-    var equippedBarrel by remember { mutableStateOf<BlasterAttachment?>(null) }
-    var equippedGrip by remember { mutableStateOf<BlasterAttachment?>(null) }
-    var equippedMag by remember { mutableStateOf<BlasterAttachment?>(null) }
-    var beamColorHex by remember { mutableStateOf(0xFFFF4655L) }
-    var selectedRarity by remember { mutableStateOf(activeWeapon.rarity) }
+    var classFilter by remember { mutableStateOf<com.promyth74.armax.core.WeaponClass?>(null) }
+    val filteredWeapons = remember(allWeapons, classFilter) {
+        if (classFilter == null) allWeapons else allWeapons.filter { it.weaponClass == classFilter }
+    }
 
-    val beamPalette = listOf(0xFFFF4655L, 0xFF2CE59BL, 0xFF4FC3F7L, 0xFFFFD426L, 0xFFAB47BCL, 0xFFFFFFFFL)
-    val totalDmg = activeWeapon.baseDamage + equippedOptic.damageBonus + (equippedBarrel?.damageBonus ?: 0)
-    val totalMag = activeWeapon.magazineSize + (equippedMag?.magazineBonus ?: 0)
-    val recoilFactor = equippedOptic.recoilMultiplier * (equippedBarrel?.recoilMultiplier ?: 1f) * (equippedGrip?.recoilMultiplier ?: 1f)
+    val activeWeapon = allWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
+        ?: allWeapons.firstOrNull { it.weaponClass == com.promyth74.armax.core.WeaponClass.BLASTER }
+        ?: allWeapons.firstOrNull()
+
+    if (activeWeapon == null) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No weapons catalog found.", color = palette.textSecondary)
+        }
+        return
+    }
+
+    var selectedSkinId by remember(activeWeapon.id) { mutableStateOf(activeWeapon.skins.firstOrNull()?.id ?: "base_tactical") }
+    var opticId by remember { mutableStateOf("opt_iron") }
+    var muzzleId by remember { mutableStateOf("muz_std") }
+    var gripId by remember { mutableStateOf("grp_none") }
+    var laserId by remember { mutableStateOf("las_none") }
+    var magId by remember { mutableStateOf("mag_std") }
+    var beamOverrideHex by remember { mutableStateOf<Long?>(null) }
+    var charmLabel by remember { mutableStateOf("Vanguard Wing") }
+    var tagCardLabel by remember { mutableStateOf("promyth 74") }
+
+    val loadout = remember(activeWeapon.id, selectedSkinId, opticId, muzzleId, gripId, laserId, magId, beamOverrideHex) {
+        com.promyth74.armax.render.ModularBlasterLoadout(
+            weaponId = activeWeapon.id,
+            skinId = selectedSkinId,
+            opticId = opticId,
+            muzzleId = muzzleId,
+            gripId = gripId,
+            laserId = laserId,
+            magId = magId,
+            beamColorOverrideHex = beamOverrideHex,
+        )
+    }
+    val stats = remember(activeWeapon, loadout) {
+        com.promyth74.armax.render.BlasterWorkbenchCatalog.computeEffectiveStats(activeWeapon, loadout)
+    }
+    val activeSkin = stats.activeSkin
+    val skinTint = activeSkin?.let {
+        Color(if (it.emissiveIntensity > 0f) it.emissiveHex else it.albedoHex)
+    } ?: Color(stats.beamColorHex)
 
     Row(
         modifier = modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Left: Weapon Chassis Picker (Kenney Blaster Kit prioritized)
+        // Left: 32-Weapon Roster with Class Filter Chips
         Column(
             modifier = Modifier
-                .weight(0.95f)
+                .weight(0.98f)
                 .fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(
-                text = "BLASTER CHASSIS (KENNEY CORE)",
+                text = "ARSENAL · ${allWeapons.size} GUNS (${catalog.totalSkinVariants} SKINS)",
                 color = palette.primaryAccent,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp,
+                letterSpacing = 0.8.sp,
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                items(weapons) { w ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                item {
+                    FilterChipMini("ALL", classFilter == null) { classFilter = null }
+                }
+                items(com.promyth74.armax.core.WeaponClass.entries) { cls ->
+                    FilterChipMini(cls.label, classFilter == cls) { classFilter = cls }
+                }
+            }
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                items(filteredWeapons, key = { it.id }) { w ->
                     val active = w.id == activeWeapon.id
-                    val owned = ownedIds.contains(w.id) || w.pack == "kenney_blasters" && w.id in setOf("kb_a", "kb_b", "kb_c", "kb_n")
+                    val owned = ownedIds.contains(w.id) || w.weaponClass == com.promyth74.armax.core.WeaponClass.BLASTER
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -339,7 +384,7 @@ fun BuildBlasterContent(
                             .background(if (active) palette.primaryAccent else palette.surface.copy(alpha = 0.90f))
                             .border(1.dp, if (active) palette.primaryAccent else palette.hairline, RoundedCornerShape(4.dp))
                             .clickable { onEquipBlaster(w.id) }
-                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -353,15 +398,22 @@ fun BuildBlasterContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${w.pack} · ${w.category}",
+                                text = "${w.weaponClass.label} · ${w.pack}" +
+                                    when {
+                                        w.pelletCount > 1 -> " · ${w.pelletCount}P SPREAD"
+                                        w.aoeRadiusMeters > 0f -> " · ${w.aoeRadiusMeters}m AOE"
+                                        else -> ""
+                                    },
                                 color = if (active) Color.White.copy(alpha = 0.85f) else palette.textSecondary,
-                                fontSize = 8.sp,
+                                fontSize = 7.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
-                            text = if (active) "EQUIPPED" else if (owned) "USE" else "LOCKED",
+                            text = if (active) "EQP" else if (owned) "USE" else "LOCK",
                             color = if (active) Color.White else if (owned) palette.secondaryAccent else palette.textSecondary,
-                            fontSize = 8.sp,
+                            fontSize = 7.sp,
                             fontWeight = FontWeight.Black,
                         )
                     }
@@ -369,15 +421,15 @@ fun BuildBlasterContent(
             }
         }
 
-        // Center: Interactive 3D Blaster Preview + Beam & Finish
+        // Center: Interactive 3D Preview + 3 PBR Skin Variants + Cosmetics
         Column(
             modifier = Modifier
-                .weight(1.25f)
+                .weight(1.20f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(6.dp))
-                .background(palette.surface.copy(alpha = 0.80f))
+                .background(palette.surface.copy(alpha = 0.82f))
                 .border(1.dp, palette.hairline, RoundedCornerShape(6.dp))
-                .padding(12.dp),
+                .padding(10.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
@@ -385,93 +437,167 @@ fun BuildBlasterContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = activeWeapon.displayName.uppercase(), color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Black)
-                RarityBadge(rarity = selectedRarity)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = activeWeapon.displayName.uppercase(),
+                        color = palette.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            activeSkin?.name,
+                            if (stats.suppressed) "SUPPRESSED" else null,
+                            if (activeWeapon.pelletCount > 1) "${activeWeapon.pelletCount} PELLETS" else null,
+                            if (activeWeapon.aoeRadiusMeters > 0f) "AOE ${activeWeapon.aoeRadiusMeters}m" else null,
+                        ).joinToString(" · "),
+                        color = palette.secondaryAccent,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                RarityBadge(rarity = activeSkin?.rarity ?: activeWeapon.rarity)
             }
 
             BlasterShowcaseStage(
-                weapon = activeWeapon,
-                skinTint = Color(beamColorHex),
-                badgeText = "3D GUNSMITH PREVIEW",
+                weapon = activeWeapon.toWeaponModelAsset(),
+                skinTint = skinTint,
+                badgeText = "PBR SKIN · ${activeSkin?.name?.uppercase() ?: "BASE"}",
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             )
 
+            // 3 Custom Graphical Skins per gun + Beam override
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(text = "TRACER BEAM COLOR", color = palette.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    beamPalette.forEach { hex ->
-                        val selected = hex == beamColorHex
+                Text(text = "3 CUSTOM PBR SKINS", color = palette.textSecondary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    activeWeapon.skins.forEach { skin ->
+                        val sel = skin.id == selectedSkinId
+                        val accent = Color(if (skin.emissiveIntensity > 0f) skin.emissiveHex else skin.albedoHex)
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .border(if (selected) 2.5.dp else 1.dp, if (selected) Color.White else palette.hairline, CircleShape)
-                                .clickable { beamColorHex = hex },
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    items(SkinRarity.entries) { r ->
-                        val sel = r == selectedRarity
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(if (sel) Color(r.tintHex).copy(alpha = 0.25f) else palette.surfaceElevated)
-                                .border(1.dp, if (sel) Color(r.tintHex) else palette.hairline, RoundedCornerShape(3.dp))
-                                .clickable { selectedRarity = r }
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                                .weight(1f)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (sel) accent.copy(alpha = 0.25f) else palette.background)
+                                .border(1.5.dp, if (sel) accent else palette.hairline, RoundedCornerShape(4.dp))
+                                .clickable {
+                                    selectedSkinId = skin.id
+                                    beamOverrideHex = null
+                                }
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(text = r.label, color = Color(r.tintHex), fontSize = 8.sp, fontWeight = FontWeight.Black)
+                            Text(
+                                text = skin.name.substringBefore(" "),
+                                color = if (sel) Color.White else palette.textSecondary,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                            )
                         }
                     }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(0xFFFF4655L, 0xFF00F5D4L, 0xFF2CE59BL, 0xFFFFD426L, 0xFFAB47BCL).forEach { hex ->
+                            val sel = stats.beamColorHex == hex
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex))
+                                    .border(if (sel) 2.dp else 1.dp, if (sel) Color.White else palette.hairline, CircleShape)
+                                    .clickable { beamOverrideHex = hex },
+                            )
+                        }
+                    }
+                    Text(
+                        text = "$charmLabel · $tagCardLabel",
+                        color = palette.textSecondary,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }
 
-        // Right: Modular Attachments + Live Stat Bars
+        // Right: All 6 Modular Attachment & Cosmetic Slots + Dynamic Ballistics
         Column(
             modifier = Modifier
-                .weight(1.05f)
+                .weight(1.12f)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "MODULAR ATTACHMENTS",
-                    color = palette.secondaryAccent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp,
-                )
-                val optics = ArmaxAssetCatalog.defaultAttachments.filter { it.slot == AttachmentSlot.OPTIC }
-                AttachmentGroup(
-                    label = "OPTIC (${equippedOptic.zoomMultiplier}x)",
-                    options = optics.map { it.name to (it.id == equippedOptic.id) },
-                    onPick = { idx -> equippedOptic = optics[idx] },
-                )
-                val barrel = ArmaxAssetCatalog.defaultAttachments.first { it.slot == AttachmentSlot.BARREL }
-                AttachmentGroup(
-                    label = "BARREL",
-                    options = listOf("Standard" to (equippedBarrel == null), barrel.name to (equippedBarrel != null)),
-                    onPick = { idx -> equippedBarrel = if (idx == 0) null else barrel },
-                )
-                val grip = ArmaxAssetCatalog.defaultAttachments.first { it.slot == AttachmentSlot.GRIP }
-                AttachmentGroup(
-                    label = "GRIP",
-                    options = listOf("None" to (equippedGrip == null), grip.name to (equippedGrip != null)),
-                    onPick = { idx -> equippedGrip = if (idx == 0) null else grip },
-                )
-                val mag = ArmaxAssetCatalog.defaultAttachments.first { it.slot == AttachmentSlot.MAGAZINE }
-                AttachmentGroup(
-                    label = "MAGAZINE",
-                    options = listOf("Standard" to (equippedMag == null), mag.name to (equippedMag != null)),
-                    onPick = { idx -> equippedMag = if (idx == 0) null else mag },
-                )
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                item {
+                    Text(
+                        text = "6 MODULAR SLOTS",
+                        color = palette.secondaryAccent,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp,
+                    )
+                }
+                item {
+                    AttachmentGroup(
+                        label = "1. OPTICS (${stats.zoomLabel})",
+                        options = com.promyth74.armax.render.BlasterWorkbenchCatalog.optics.map { it.name to (it.id == opticId) },
+                        onPick = { opticId = com.promyth74.armax.render.BlasterWorkbenchCatalog.optics[it].id },
+                    )
+                }
+                item {
+                    AttachmentGroup(
+                        label = "2. EMITTER / MUZZLE",
+                        options = com.promyth74.armax.render.BlasterWorkbenchCatalog.muzzles.map { it.name to (it.id == muzzleId) },
+                        onPick = { muzzleId = com.promyth74.armax.render.BlasterWorkbenchCatalog.muzzles[it].id },
+                    )
+                }
+                item {
+                    AttachmentGroup(
+                        label = "3. GRIP",
+                        options = com.promyth74.armax.render.BlasterWorkbenchCatalog.grips.map { it.name to (it.id == gripId) },
+                        onPick = { gripId = com.promyth74.armax.render.BlasterWorkbenchCatalog.grips[it].id },
+                    )
+                }
+                item {
+                    AttachmentGroup(
+                        label = "4. TACTICAL LASER",
+                        options = com.promyth74.armax.render.BlasterWorkbenchCatalog.lasers.map { it.name to (it.id == laserId) },
+                        onPick = { laserId = com.promyth74.armax.render.BlasterWorkbenchCatalog.lasers[it].id },
+                    )
+                }
+                item {
+                    AttachmentGroup(
+                        label = "5. POWER CELL / MAG",
+                        options = com.promyth74.armax.render.BlasterWorkbenchCatalog.magazines.map { it.name to (it.id == magId) },
+                        onPick = { magId = com.promyth74.armax.render.BlasterWorkbenchCatalog.magazines[it].id },
+                    )
+                }
+                item {
+                    AttachmentGroup(
+                        label = "6. CHARM / TAG CARD",
+                        options = listOf("Vanguard Wing", "Drone Core", "BR Crown").map { it to (it == charmLabel) },
+                        onPick = { idx ->
+                            val charms = listOf("Vanguard Wing", "Drone Core", "BR Crown")
+                            val tags = listOf("promyth 74", "Sky Breaker", "Night Ops")
+                            charmLabel = charms[idx]
+                            tagCardLabel = tags[idx]
+                        },
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.height(5.dp))
 
             Column(
                 modifier = Modifier
@@ -479,16 +605,36 @@ fun BuildBlasterContent(
                     .clip(RoundedCornerShape(5.dp))
                     .background(palette.surface.copy(alpha = 0.90f))
                     .border(1.dp, palette.hairline, RoundedCornerShape(5.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(text = "LIVE BALLISTICS", color = palette.primaryAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                StatBarRow("DAMAGE", "$totalDmg", totalDmg / 90f, palette.primaryAccent)
-                StatBarRow("FIRE RATE", "${activeWeapon.fireRateRpm} RPM", activeWeapon.fireRateRpm / 800f, palette.secondaryAccent)
-                StatBarRow("MAGAZINE", "$totalMag RDS", totalMag / 45f, palette.tokenGreen)
-                StatBarRow("STABILITY", "${((2f - recoilFactor) * 55f).toInt().coerceIn(20, 100)}%", (2f - recoilFactor) * 0.55f, palette.diamondCyan)
+                Text(text = "LIVE BALLISTICS (${stats.zoomLabel})", color = palette.primaryAccent, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                StatBarRow("DAMAGE", "${stats.damage}", stats.damage / 115f, palette.primaryAccent)
+                StatBarRow("FIRE RATE", "${stats.fireRateRpm} RPM", stats.fireRateRpm / 1050f, palette.secondaryAccent)
+                StatBarRow("MAGAZINE", "${stats.magazineSize} RDS", stats.magazineSize / 62f, palette.tokenGreen)
+                StatBarRow("ADS SPEED", "${stats.adsSpeedMs} ms", (420f - stats.adsSpeedMs) / 340f, palette.diamondCyan)
             }
         }
+    }
+}
+
+@Composable
+private fun FilterChipMini(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalArmaxPalette.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (selected) palette.secondaryAccent else palette.background)
+            .border(1.dp, if (selected) palette.secondaryAccent else palette.hairline, RoundedCornerShape(3.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color(0xFF111318) else palette.textSecondary,
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Black,
+        )
     }
 }
 
@@ -499,8 +645,8 @@ private fun AttachmentGroup(
     onPick: (Int) -> Unit,
 ) {
     val palette = LocalArmaxPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(text = label, color = palette.textSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(text = label, color = palette.textSecondary, fontSize = 8.sp, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             items(options.size) { idx ->
                 val (text, selected) = options[idx]
@@ -510,12 +656,12 @@ private fun AttachmentGroup(
                         .background(if (selected) palette.primaryAccent else palette.surfaceElevated)
                         .border(1.dp, if (selected) palette.primaryAccent else palette.hairline, RoundedCornerShape(3.dp))
                         .clickable { onPick(idx) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Text(
                         text = text,
                         color = if (selected) Color.White else palette.textPrimary,
-                        fontSize = 9.sp,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }

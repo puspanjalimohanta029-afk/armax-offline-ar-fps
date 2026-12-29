@@ -153,8 +153,10 @@ fun ArmaxLobbyRoot(
         }
     }
 
-    val equippedWeapon = remember(wallet.equippedBlasterId) {
-        ArmaxAssetCatalog.allWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
+    val weaponsCatalog = remember { com.promyth74.armax.core.WeaponsCatalogLoader.loadFromAssets(context) }
+    val equippedWeapon = remember(wallet.equippedBlasterId, weaponsCatalog) {
+        weaponsCatalog.weapons.firstOrNull { it.id == wallet.equippedBlasterId }?.toWeaponModelAsset()
+            ?: ArmaxAssetCatalog.allWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
             ?: ArmaxAssetCatalog.kenneyBlasters.last()
     }
 
