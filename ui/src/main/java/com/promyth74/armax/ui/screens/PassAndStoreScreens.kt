@@ -154,35 +154,55 @@ fun ArmaxPassContent(
                 .weight(1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Fixed Track Labels
+            // Fixed Track Labels (sized cleanly with centered text so ZERO clipping on 16:9 / 19.5:9 / 20:9)
             Column(
                 modifier = Modifier
-                    .width(74.dp)
+                    .width(82.dp)
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Spacer(modifier = Modifier.height(22.dp))
+                Spacer(modifier = Modifier.height(24.dp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.surface)
-                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp)),
+                        .clip(com.promyth74.armax.ui.theme.ChamferedTacticalShape(5.dp))
+                        .background(palette.surface.copy(alpha = 0.88f))
+                        .border(1.dp, palette.hairline, com.promyth74.armax.ui.theme.ChamferedTacticalShape(5.dp))
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = "FREE\nTRACK", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        text = "FREE\nTRACK",
+                        color = palette.textSecondary,
+                        fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.HudChakra,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 2,
+                    )
                 }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.secondaryAccent.copy(alpha = 0.16f))
-                        .border(1.dp, palette.secondaryAccent, RoundedCornerShape(4.dp)),
+                        .clip(com.promyth74.armax.ui.theme.ChamferedTacticalShape(5.dp))
+                        .background(palette.primaryAccent.copy(alpha = 0.16f))
+                        .border(1.5.dp, palette.primaryAccent, com.promyth74.armax.ui.theme.ChamferedTacticalShape(5.dp))
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = "ELITE\nTRACK", color = palette.secondaryAccent, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    Text(
+                        text = "ELITE\nTRACK",
+                        color = palette.secondaryAccent,
+                        fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.HudChakra,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 2,
+                    )
                 }
             }
 

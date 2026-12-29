@@ -565,6 +565,17 @@ fun SettingsContent(
                                 }
                             }
                         }
+                        item {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            ToggleStepper("Show Developer / Debug HUD Overlay", draft.showDebugHudOverlay) {
+                                draft = draft.copy(showDebugHudOverlay = it)
+                            }
+                            Text(
+                                text = "Displays ARCore/thermal telemetry, SIM target toggle, and TEST KNOCK button in combat.",
+                                color = palette.textSecondary,
+                                fontSize = 8.5.sp,
+                            )
+                        }
                     }
 
                     SettingsTab.SENSORS -> {

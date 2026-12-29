@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.QrCode2
@@ -28,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,16 +39,23 @@ import com.promyth74.armax.core.WeaponModelAsset
 import com.promyth74.armax.economy.ChallengePeriod
 import com.promyth74.armax.economy.DailyChallenge
 import com.promyth74.armax.economy.WalletState
+import com.promyth74.armax.render.KenneyPbrSkinPreset
 import com.promyth74.armax.render.RenderBackend
 import com.promyth74.armax.ui.components.BlasterShowcaseStage
 import com.promyth74.armax.ui.components.RarityBadge
+import com.promyth74.armax.ui.theme.ArmaxFonts
+import com.promyth74.armax.ui.theme.BgmiColors
+import com.promyth74.armax.ui.theme.BgmiPrimaryCtaButton
+import com.promyth74.armax.ui.theme.ChamferedTacticalShape
 import com.promyth74.armax.ui.theme.LocalArmaxPalette
+import com.promyth74.armax.ui.theme.tacticalGlassPanel
 
 /**
- * Main Landscape Lobby mirroring 272b874dd330a68194ce83167985809e.png & BGMI/Free Fire ergonomics:
- * - Left: 6 numbered Mode Cards (FFA, TDM, BR, Drones, Zombies, Private LAN) + Solo/Duo/Squad + 1/4 Ready Up + QR/LAN shortcut
- * - Center: Interactive rotatable 3D showcase of the equipped weapon/blaster + active mode banner + pass bar
- * - Right: Daily & Weekly Challenges panel with live XP/Coin/Token progress bars + prominent START / DEPLOY CTA
+ * Open, uncluttered BGMI 3D Hangar Lobby:
+ * - Center ~60% stays COMPLETELY OPEN so the rotatable 3D Filament weapon stands out cleanly
+ *   under warm amber key light & cool steel rim light (ZERO boxed card covering the weapon!).
+ * - Bottom-left: Squad/Duo/Solo slots, QR/LAN Host/Join, 15s Calibration & HUD Editor shortcuts.
+ * - Right side: Compact mode selector + Daily Challenges + bold Battleground Gold START CTA.
  */
 @Composable
 fun MainLobbyContent(
@@ -60,8 +65,8 @@ fun MainLobbyContent(
     onSelectSquadMode: (SquadSizeMode) -> Unit,
     equippedWeapon: WeaponModelAsset,
     skinTint: Color?,
-    pbrSkin: com.promyth74.armax.render.KenneyPbrSkinPreset = com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
-    onSelectPbrSkin: (com.promyth74.armax.render.KenneyPbrSkinPreset) -> Unit = {},
+    pbrSkin: KenneyPbrSkinPreset = KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
+    onSelectPbrSkin: (KenneyPbrSkinPreset) -> Unit = {},
     wallet: WalletState,
     challenges: List<DailyChallenge>,
     onClaimChallenge: (String) -> Unit,
@@ -76,95 +81,178 @@ fun MainLobbyContent(
 ) {
     val palette = LocalArmaxPalette.current
 
-    Row(
-        modifier = modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // LEFT RAIL: Mode Card Carousel + Solo/Duo/Squad + 1/4 Ready Up + QR/LAN
+    Box(modifier = modifier.fillMaxSize()) {
+        // FULL-BLEED OPEN 3D HANGAR CENTER (rotatable Filament .glb weapon floating freely!)
+        BlasterShowcaseStage(
+            weapon = equippedWeapon,
+            skinTint = skinTint,
+            pbrSkin = pbrSkin,
+            badgeText = "DRAG TO ROTATE 3D",
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(0.62f)
+                .fillMaxHeight(0.84f)
+                .padding(bottom = 26.dp),
+        )
+
+        // Subtle weapon name + 3 PBR skin pills floating cleanly BELOW the open 3D weapon
         Column(
             modifier = Modifier
-                .weight(1.06f)
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(0.42f)
+                .padding(bottom = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = equippedWeapon.displayName.uppercase(),
+                    color = BgmiColors.TextPrimary,
+                    fontFamily = ArmaxFonts.DisplayTeko,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                RarityBadge(rarity = equippedWeapon.rarity)
+                Text(
+                    text = "CUSTOMIZE ›",
+                    color = BgmiColors.GoldHighlight,
+                    fontFamily = ArmaxFonts.HudChakra,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(ChamferedTacticalShape(3.dp))
+                        .background(BgmiColors.Obsidian.copy(alpha = 0.72f))
+                        .border(1.dp, BgmiColors.BattlegroundGold.copy(alpha = 0.75f), ChamferedTacticalShape(3.dp))
+                        .clickable(onClick = onOpenBuildBlaster)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KenneyPbrSkinPreset.entries.forEach { skin ->
+                    val active = skin == pbrSkin
+                    val accent = if (skin == KenneyPbrSkinPreset.PROMYTH_GOLD_MYTHIC) BgmiColors.BattlegroundGold else Color(skin.rimHex)
+                    Box(
+                        modifier = Modifier
+                            .clip(ChamferedTacticalShape(3.dp))
+                            .background(if (active) accent.copy(alpha = 0.24f) else BgmiColors.Obsidian.copy(alpha = 0.68f))
+                            .border(1.dp, if (active) accent else BgmiColors.PanelBorder, ChamferedTacticalShape(3.dp))
+                            .clickable { onSelectPbrSkin(skin) }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = skin.shortLabel,
+                            color = if (active) BgmiColors.TextPrimary else BgmiColors.TextSecondary,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Text(
+                text = "${ArmaxBrand.CREDITS}  ·  ${if (renderBackend == RenderBackend.ARCORE_OPTIONAL) "ARCORE AUTO" else "NON-AR DEFAULT"}",
+                color = BgmiColors.TextSecondary.copy(alpha = 0.72f),
+                fontFamily = ArmaxFonts.BodyRajdhani,
+                fontSize = 8.sp,
+                letterSpacing = 0.6.sp,
+            )
+        }
+
+        // LEFT FLOATING PANEL: Compact Mode Rail + Squad/LAN Ready Panel
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .width(198.dp)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .tacticalGlassPanel(cut = 6.dp, alpha = 0.74f, activeGoldCorners = true)
+                    .padding(7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "MODES · 06",
-                        color = palette.primaryAccent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.4.sp,
+                        text = "OPERATIONS",
+                        color = BgmiColors.BattlegroundGold,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
                     )
                     Text(
                         text = selectedMode.tag,
-                        color = palette.textSecondary,
-                        fontSize = 9.sp,
+                        color = BgmiColors.GoldHighlight,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Spacer(modifier = Modifier.height(5.dp))
-
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     items(GameMode.entries) { mode ->
                         val active = mode == selectedMode
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(ChamferedTacticalShape(3.dp))
                                 .background(
-                                    if (active) palette.primaryAccent else palette.surface.copy(alpha = 0.90f),
+                                    if (active) BgmiColors.BattlegroundGold.copy(alpha = 0.22f)
+                                    else Color.Transparent,
                                 )
                                 .border(
-                                    width = 1.dp,
-                                    color = if (active) palette.primaryAccent else palette.hairline,
-                                    shape = RoundedCornerShape(4.dp),
+                                    1.dp,
+                                    if (active) BgmiColors.BattlegroundGold else BgmiColors.PanelBorder.copy(alpha = 0.55f),
+                                    ChamferedTacticalShape(3.dp),
                                 )
                                 .clickable { onSelectMode(mode) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 7.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text(
                                     text = mode.code,
-                                    color = if (active) Color.White else palette.textSecondary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Black,
+                                    color = if (active) BgmiColors.GoldHighlight else BgmiColors.TextSecondary,
+                                    fontFamily = ArmaxFonts.HudChakra,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
-                                Column {
-                                    Text(
-                                        text = mode.label,
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Black,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = mode.subtitle,
-                                        color = if (active) Color.White.copy(alpha = 0.85f) else palette.textSecondary,
-                                        fontSize = 8.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                Text(
+                                    text = mode.label,
+                                    color = if (active) BgmiColors.TextPrimary else BgmiColors.TextSecondary,
+                                    fontFamily = ArmaxFonts.HudChakra,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             Text(
                                 text = "${mode.maxPlayers}P",
-                                color = if (active) Color.White else palette.textSecondary,
-                                fontSize = 9.sp,
+                                color = if (active) BgmiColors.GoldHighlight else BgmiColors.TextSecondary,
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 7.5.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
@@ -174,126 +262,42 @@ fun MainLobbyContent(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Squad / Duo / Solo Selector + 1/4 Ready Up + Quick QR/LAN
+            // Squad / Duo / Solo + Quick LAN/CAL/HUD Panel
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(palette.surface.copy(alpha = 0.92f))
-                    .border(1.dp, palette.hairline, RoundedCornerShape(5.dp))
-                    .padding(8.dp),
+                    .tacticalGlassPanel(cut = 6.dp, alpha = 0.80f)
+                    .padding(7.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     SquadSizeMode.entries.forEach { sm ->
                         val active = sm == squadMode
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(if (active) palette.secondaryAccent else palette.surfaceElevated)
+                                .clip(ChamferedTacticalShape(3.dp))
+                                .background(if (active) BgmiColors.BattlegroundGold else Color(0xFF1F242D))
                                 .clickable { onSelectSquadMode(sm) }
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = 3.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = sm.label,
-                                color = if (active) Color(0xFF111318) else palette.textSecondary,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Black,
+                                color = if (active) BgmiColors.Obsidian else BgmiColors.TextSecondary,
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "READY UP · 1/${squadMode.size}",
-                        color = palette.tokenGreen,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(palette.surfaceElevated)
-                                .border(1.dp, palette.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                                .clickable(onClick = onOpenHudEditor)
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "HUD",
-                                color = palette.secondaryAccent,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(palette.surfaceElevated)
-                                .border(1.dp, palette.diamondCyan.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                                .clickable(onClick = onOpenQrStations)
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "QR STN",
-                                color = palette.diamondCyan,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(palette.surfaceElevated)
-                                .border(1.dp, palette.tokenGreen.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                                .clickable(onClick = onOpenCalibration)
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "CAL 15s",
-                                color = palette.tokenGreen,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(palette.surfaceElevated)
-                                .border(1.dp, palette.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                                .clickable(onClick = onOpenQrLan)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.QrCode2,
-                                contentDescription = "QR LAN",
-                                tint = palette.secondaryAccent,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Text(
-                                text = "QR / LAN",
-                                color = palette.secondaryAccent,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     repeat(ArmaxBrand.MAX_SQUAD_SIZE) { idx ->
                         val activeSlot = idx < squadMode.size
@@ -301,23 +305,23 @@ fun MainLobbyContent(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(26.dp)
-                                .clip(RoundedCornerShape(3.dp))
+                                .height(22.dp)
+                                .clip(ChamferedTacticalShape(3.dp))
                                 .background(
                                     when {
-                                        isSelf -> palette.primaryAccent.copy(alpha = 0.22f)
-                                        activeSlot -> palette.surfaceElevated.copy(alpha = 0.65f)
+                                        isSelf -> BgmiColors.BattlegroundGold.copy(alpha = 0.22f)
+                                        activeSlot -> Color(0xFF1F242D)
                                         else -> Color.Transparent
                                     },
                                 )
                                 .border(
                                     1.dp,
                                     when {
-                                        isSelf -> palette.primaryAccent
-                                        activeSlot -> palette.hairline
-                                        else -> palette.hairline.copy(alpha = 0.35f)
+                                        isSelf -> BgmiColors.BattlegroundGold
+                                        activeSlot -> BgmiColors.PanelBorder
+                                        else -> BgmiColors.PanelBorder.copy(alpha = 0.3f)
                                     },
-                                    RoundedCornerShape(3.dp),
+                                    ChamferedTacticalShape(3.dp),
                                 )
                                 .clickable(enabled = activeSlot && !isSelf, onClick = onOpenQrLan),
                             contentAlignment = Alignment.Center,
@@ -328,37 +332,63 @@ fun MainLobbyContent(
                                     activeSlot -> "+"
                                     else -> "—"
                                 },
-                                color = if (isSelf) palette.textPrimary else palette.textSecondary.copy(alpha = if (activeSlot) 0.9f else 0.35f),
-                                fontSize = 9.sp,
+                                color = if (isSelf) BgmiColors.GoldHighlight else BgmiColors.TextSecondary,
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 7.5.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QuickUtilChip("HUD", BgmiColors.BattlegroundGold, onOpenHudEditor, Modifier.weight(1f))
+                    QuickUtilChip("CAL 15s", BgmiColors.TokenEmerald, onOpenCalibration, Modifier.weight(1f))
+                    QuickUtilChip("QR STN", BgmiColors.RareBlue, onOpenQrStations, Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ChamferedTacticalShape(3.dp))
+                        .background(BgmiColors.Obsidian.copy(alpha = 0.72f))
+                        .border(1.dp, BgmiColors.BattlegroundGold.copy(alpha = 0.6f), ChamferedTacticalShape(3.dp))
+                        .clickable(onClick = onOpenQrLan)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Default.QrCode2, "QR LAN", tint = BgmiColors.GoldHighlight, modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "HOST / JOIN LAN · 1/${squadMode.size}",
+                        color = BgmiColors.GoldHighlight,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
-        // CENTER STAGE: Interactive 3D Rotatable Weapon Showcase + Status + Pass Bar
-        Box(
+        // RIGHT FLOATING PANEL: Compact Challenges + Armax Pass Strip + Battleground Gold START CTA
+        Column(
             modifier = Modifier
-                .weight(1.36f)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(6.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            palette.surfaceElevated.copy(alpha = 0.40f),
-                            palette.crimsonDeep.copy(alpha = 0.26f),
-                            palette.surface.copy(alpha = 0.85f),
-                        ),
-                    ),
-                )
-                .border(1.dp, palette.hairline, RoundedCornerShape(6.dp))
-                .padding(12.dp),
+                .align(Alignment.CenterEnd)
+                .width(198.dp)
+                .fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .tacticalGlassPanel(cut = 6.dp, alpha = 0.74f)
+                    .padding(7.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -366,182 +396,48 @@ fun MainLobbyContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "● OFFLINE LAN READY",
-                        color = palette.tokenGreen,
+                        text = "MISSIONS",
+                        color = BgmiColors.BattlegroundGold,
+                        fontFamily = ArmaxFonts.HudChakra,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
                     )
                     Text(
-                        text = if (renderBackend == RenderBackend.ARCORE_OPTIONAL) "ARCORE AUTO" else "NON-AR DEFAULT",
-                        color = palette.secondaryAccent,
-                        fontSize = 9.sp,
+                        text = "T${wallet.passLevel}/50",
+                        color = BgmiColors.TextPrimary,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 8.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-
-                // Interactive rotatable 3D Kenney Blaster showcase with 3-point studio lighting
-                BlasterShowcaseStage(
-                    weapon = equippedWeapon,
-                    skinTint = skinTint,
-                    pbrSkin = pbrSkin,
+                LinearProgressIndicator(
+                    progress = { wallet.passProgress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .height(4.dp),
+                    color = BgmiColors.BattlegroundGold,
+                    trackColor = BgmiColors.PanelBorder,
                 )
-
-                // 3-Skin PBR Finish Switcher (Kenney Clean Tactical / Cyber Phonk Neon / Promyth Gold/Mythic)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    com.promyth74.armax.render.KenneyPbrSkinPreset.entries.forEach { skin ->
-                        val active = skin == pbrSkin
-                        val accent = Color(skin.rimHex)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(if (active) accent.copy(alpha = 0.24f) else palette.background.copy(alpha = 0.72f))
-                                .border(1.dp, if (active) accent else palette.hairline, RoundedCornerShape(3.dp))
-                                .clickable { onSelectPbrSkin(skin) }
-                                .padding(vertical = 3.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = skin.shortLabel,
-                                color = if (active) Color.White else palette.textSecondary,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 0.6.sp,
-                            )
-                        }
-                    }
-                }
-
-                // Equipped blaster info bar + quick Customize shortcut
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.surface.copy(alpha = 0.85f))
-                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = equippedWeapon.displayName.uppercase(),
-                                color = palette.textPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            RarityBadge(rarity = equippedWeapon.rarity)
-                        }
-                        Text(
-                            text = "MODE: ${selectedMode.label}  ·  DMG ${equippedWeapon.baseDamage}  ·  MAG ${equippedWeapon.magazineSize}",
-                            color = palette.textSecondary,
-                            fontSize = 9.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "CUSTOMIZE ›",
-                        color = palette.secondaryAccent,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .border(1.dp, palette.secondaryAccent.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
-                            .clickable(onClick = onOpenBuildBlaster)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // Armax Pass Strip
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = if (wallet.elitePassUnlocked) "ARMAX ELITE PASS · TIER ${wallet.passLevel}/50" else "ARMAX PASS · TIER ${wallet.passLevel}/50",
-                            color = palette.textPrimary,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "${wallet.passXp} / ${wallet.passXpPerLevel} XP",
-                            color = palette.primaryAccent,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    LinearProgressIndicator(
-                        progress = { wallet.passProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(3.dp)),
-                        color = palette.primaryAccent,
-                        trackColor = palette.hairline,
-                    )
-                }
-            }
-        }
-
-        // RIGHT RAIL: Daily & Weekly Challenges + Prominent START / DEPLOY Button
-        Column(
-            modifier = Modifier
-                .weight(1.06f)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "DAILY & WEEKLY CHALLENGES",
-                    color = palette.primaryAccent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp,
-                )
-                Spacer(modifier = Modifier.height(5.dp))
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(challenges) { ch ->
+                    items(challenges.take(4)) { ch ->
                         val isWeekly = ch.period == ChallengePeriod.WEEKLY
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(palette.surface.copy(alpha = 0.92f))
+                                .clip(ChamferedTacticalShape(3.dp))
+                                .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
                                 .border(
                                     1.dp,
-                                    when {
-                                        ch.completed && !ch.claimed -> palette.secondaryAccent
-                                        isWeekly -> palette.diamondCyan.copy(alpha = 0.35f)
-                                        else -> palette.hairline
-                                    },
-                                    RoundedCornerShape(4.dp),
+                                    if (ch.completed && !ch.claimed) BgmiColors.BattlegroundGold
+                                    else BgmiColors.PanelBorder.copy(alpha = 0.65f),
+                                    ChamferedTacticalShape(3.dp),
                                 )
                                 .clickable(enabled = ch.completed && !ch.claimed) { onClaimChallenge(ch.id) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -550,100 +446,97 @@ fun MainLobbyContent(
                             ) {
                                 Text(
                                     text = if (isWeekly) "W" else "D",
-                                    color = if (isWeekly) palette.diamondCyan else palette.primaryAccent,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Black,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background((if (isWeekly) palette.diamondCyan else palette.primaryAccent).copy(alpha = 0.16f))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    color = if (isWeekly) BgmiColors.RareBlue else BgmiColors.BattlegroundGold,
+                                    fontFamily = ArmaxFonts.HudChakra,
+                                    fontSize = 7.5.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = ch.title,
-                                    color = palette.textPrimary,
+                                    color = BgmiColors.TextPrimary,
+                                    fontFamily = ArmaxFonts.BodyRajdhani,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (ch.claimed) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Claimed",
-                                        tint = palette.tokenGreen,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                } else if (ch.completed) {
-                                    Text(
-                                        text = "CLAIM",
-                                        color = palette.secondaryAccent,
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Black,
-                                    )
-                                } else {
-                                    Text(
-                                        text = "${ch.progress}/${ch.target}",
-                                        color = palette.textSecondary,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                when {
+                                    ch.claimed -> Icon(Icons.Default.CheckCircle, "Claimed", tint = BgmiColors.TokenEmerald, modifier = Modifier.size(11.dp))
+                                    ch.completed -> Text("CLAIM", color = BgmiColors.GoldHighlight, fontFamily = ArmaxFonts.HudChakra, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
+                                    else -> Text("${ch.progress}/${ch.target}", color = BgmiColors.TextSecondary, fontFamily = ArmaxFonts.HudChakra, fontSize = 7.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             LinearProgressIndicator(
                                 progress = { ch.fraction },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp),
-                                color = if (ch.completed) palette.secondaryAccent else if (isWeekly) palette.diamondCyan else palette.primaryAccent,
-                                trackColor = palette.hairline,
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "+${ch.rewardXp} XP · +${ch.rewardCoins} AC · +${ch.rewardTokens} AT",
-                                color = palette.textSecondary,
-                                fontSize = 8.sp,
+                                modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                                color = if (isWeekly) BgmiColors.RareBlue else BgmiColors.BattlegroundGold,
+                                trackColor = BgmiColors.PanelBorder,
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Prominent Bottom-Right START / DEPLOY CTA
+            // Mode & Squad Pill directly above iconic Battleground Gold START button
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(palette.secondaryAccent, palette.primaryAccent),
-                        ),
-                    )
-                    .clickable(onClick = onStartDeploy),
+                    .tacticalGlassPanel(cut = 4.dp, alpha = 0.85f, borderColor = BgmiColors.BattlegroundGold.copy(alpha = 0.55f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "${selectedMode.shortLabel} · ${squadMode.label}",
-                        color = Color(0xFF111318).copy(alpha = 0.8f),
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp,
-                    )
-                    Text(
-                        text = "START / DEPLOY",
-                        color = Color(0xFF111318),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.6.sp,
-                    )
-                }
+                Text(
+                    text = "${selectedMode.shortLabel}  •  ${squadMode.label}  •  FPP/AR",
+                    color = BgmiColors.GoldHighlight,
+                    fontFamily = ArmaxFonts.HudChakra,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp,
+                    maxLines = 1,
+                )
             }
+            Spacer(modifier = Modifier.height(5.dp))
+
+            BgmiPrimaryCtaButton(
+                text = "START",
+                subtitle = "DEPLOY OFFLINE AR",
+                onClick = onStartDeploy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+            )
         }
+    }
+}
+
+@Composable
+private fun QuickUtilChip(
+    label: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(ChamferedTacticalShape(3.dp))
+            .background(BgmiColors.Obsidian.copy(alpha = 0.68f))
+            .border(1.dp, accent.copy(alpha = 0.55f), ChamferedTacticalShape(3.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = accent,
+            fontFamily = ArmaxFonts.HudChakra,
+            fontSize = 7.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }

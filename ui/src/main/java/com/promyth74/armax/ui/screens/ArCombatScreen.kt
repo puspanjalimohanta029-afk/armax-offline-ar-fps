@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -111,6 +112,14 @@ import com.promyth74.armax.gameplay.ZombieWaveEngine
 import com.promyth74.armax.network.QrPairingCodec
 import com.promyth74.armax.network.QrStationType
 import com.promyth74.armax.radar.DamageDirectionCalculator
+import com.promyth74.armax.ui.components.BgmiExpandableScopePill
+import com.promyth74.armax.ui.components.BgmiFireButton
+import com.promyth74.armax.ui.components.BgmiHudIconType
+import com.promyth74.armax.ui.components.BgmiTacticalIconButton
+import com.promyth74.armax.ui.components.BgmiVitalsBar
+import com.promyth74.armax.ui.theme.ArmaxFonts
+import com.promyth74.armax.ui.theme.BgmiColors
+import com.promyth74.armax.ui.theme.ChamferedTacticalShape
 import com.promyth74.armax.ui.theme.LocalArmaxPalette
 import com.promyth74.armax.vision.ArmaxCameraController
 import com.promyth74.armax.vision.ArmaxPoseLandmarkerHelper
@@ -288,6 +297,7 @@ fun ArCombatScreen(
     // Optic / Scope / Combat State
     var isAds by remember { mutableStateOf(false) }
     var selectedScope by remember { mutableStateOf(ScopeZoomTier.HOLO_1_25X) }
+    var scopePickerExpanded by remember { mutableStateOf(false) }
     var isHoldingBreath by remember { mutableStateOf(false) }
     var ammoInMag by remember(equippedWeapon.id) { mutableIntStateOf(equippedWeapon.magazineSize) }
     var isReloading by remember { mutableStateOf(false) }
@@ -1422,13 +1432,14 @@ fun ArCombatScreen(
             }
         }
 
-        // 4.6 TOP COMPASS BAR (N/E/S/W + degree ticks + GPS RADAR / COMPASS ONLY fallback)
+        // 4.6 TOP COMPASS BAR (BGMI fading ribbon + N/E/S/W + degree ticks + GPS RADAR fallback)
         TopCompassBar(
             headingDeg = calibratedHeading,
             gpsMode = if (settings.gpsRadarEnabled) gpsFix.mode else com.promyth74.armax.radar.GpsRadarMode.INDOOR_COMPASS_ONLY,
             blips = radarBlips,
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .displayCutoutPadding()
                 .padding(top = 6.dp),
         )
 
@@ -1439,16 +1450,18 @@ fun ArCombatScreen(
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .displayCutoutPadding()
                 .padding(top = 48.dp),
         ) {
             Text(
                 text = activePingBanner.orEmpty(),
-                color = Color(0xFF111318),
+                color = BgmiColors.Obsidian,
+                fontFamily = ArmaxFonts.HudChakra,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(palette.secondaryAccent)
+                    .clip(ChamferedTacticalShape(4.dp))
+                    .background(BgmiColors.GoldCtaGradient)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
@@ -1460,7 +1473,8 @@ fun ArCombatScreen(
                 blips = radarBlips,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 40.dp, end = 14.dp),
+                    .displayCutoutPadding()
+                    .padding(top = 42.dp, end = 14.dp),
             )
         }
 
@@ -1476,11 +1490,12 @@ fun ArCombatScreen(
             )
         }
 
-        // 5. TOP HUD BAR: Exit, Mode Status / Timer / BR Zone / Wave, Kill Feed, UAV & Sim Controls
+        // 5. TOP HUD BAR: Exit, Mode Status / Timer / BR Zone / Wave, Kill Feed, UAV & optional Debug Controls
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .displayCutoutPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
@@ -1489,16 +1504,24 @@ fun ArCombatScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.surface.copy(alpha = 0.85f))
-                            .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                            .clip(ChamferedTacticalShape(4.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), ChamferedTacticalShape(4.dp))
                             .clickable(onClick = onExitToLobby)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Default.Close, "Exit", tint = palette.textPrimary, modifier = Modifier.size(13.dp))
-                        Text("LOBBY", color = palette.textPrimary, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                        Icon(Icons.Default.Close, "Exit", tint = BgmiColors.TextPrimary, modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "LOBBY",
+                            color = BgmiColors.TextPrimary,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                     Text(
                         text = when (mode) {
@@ -1513,23 +1536,29 @@ fun ArCombatScreen(
                             GameMode.ZOMBIE_WAVE -> "ZOMBIE W$currentWave · ${activeZombies.count { !it.isDefeated }} LEFT"
                             GameMode.PRIVATE_QR -> "LAN ${mode.shortLabel} · $kills KILLS"
                         },
-                        color = palette.secondaryAccent,
+                        color = BgmiColors.GoldHighlight,
+                        fontFamily = ArmaxFonts.HudChakra,
                         fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.surface.copy(alpha = 0.88f))
-                            .border(1.dp, palette.secondaryAccent.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                            .clip(ChamferedTacticalShape(4.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.68f))
+                            .border(1.dp, BgmiColors.BattlegroundGold.copy(alpha = 0.65f), ChamferedTacticalShape(4.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     Text(
                         text = "END",
-                        color = Color.White,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
+                        color = BgmiColors.Obsidian,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.primaryAccent.copy(alpha = 0.85f))
+                            .clip(ChamferedTacticalShape(4.dp))
+                            .background(BgmiColors.GoldCtaGradient)
                             .clickable {
                                 val won = when (mode) {
                                     GameMode.LAN_TDM -> redScore >= blueScore
@@ -1537,107 +1566,157 @@ fun ArCombatScreen(
                                 }
                                 finishMatch(won, if (won) 1 else 2)
                             }
-                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
 
-                Text(
-                    text = "${arCoreStatus.label} · ${thermalState.label}",
-                    color = palette.diamondCyan,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(Color.Black.copy(alpha = 0.6f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-
-                // Kill Feed
-                killFeed.forEach { entry ->
+                // Debug telemetry hidden by default for a clean BGMI combat HUD
+                if (settings.showDebugHudOverlay) {
                     Text(
-                        text = entry,
-                        color = palette.secondaryAccent,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
+                        text = "${arCoreStatus.label} · ${thermalState.label}",
+                        color = BgmiColors.RareBlue,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
+                            .clip(ChamferedTacticalShape(3.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.68f))
+                            .border(1.dp, BgmiColors.RareBlue.copy(alpha = 0.45f), ChamferedTacticalShape(3.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
+
+                // BGMI-style translucent Kill Feed (gold highlight for player's eliminations)
+                killFeed.forEach { entry ->
+                    val isMyKill = entry.startsWith("YOU")
+                    Row(
+                        modifier = Modifier
+                            .clip(ChamferedTacticalShape(3.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.68f))
+                            .border(
+                                1.dp,
+                                if (isMyKill) BgmiColors.BattlegroundGold.copy(alpha = 0.85f)
+                                else Color.White.copy(alpha = 0.18f),
+                                ChamferedTacticalShape(3.dp),
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(3.dp, 10.dp)
+                                .background(if (isMyKill) BgmiColors.GoldHighlight else BgmiColors.MythicCrimson),
+                        )
+                        Text(
+                            text = entry,
+                            color = if (isMyKill) BgmiColors.GoldHighlight else BgmiColors.TextPrimary,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
             }
 
-            // Right top: QR Station Scan, UAV Toggle, Range & Sim Target controls
+            // Right top: QR Station Scan, Zone, UAV Toggle, Range & optional Debug Sim Target
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (stationScanMode) "SCANNING QR..." else "QR SCAN",
-                    color = if (stationScanMode) Color(0xFF111318) else palette.diamondCyan,
+                    text = if (stationScanMode) "SCANNING..." else "QR SCAN",
+                    color = if (stationScanMode) BgmiColors.Obsidian else BgmiColors.GoldHighlight,
+                    fontFamily = ArmaxFonts.HudChakra,
                     fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (stationScanMode) palette.diamondCyan else palette.surface.copy(alpha = 0.85f))
-                        .border(1.dp, palette.diamondCyan, RoundedCornerShape(4.dp))
+                        .clip(ChamferedTacticalShape(4.dp))
+                        .background(if (stationScanMode) BgmiColors.BattlegroundGold else BgmiColors.Obsidian.copy(alpha = 0.62f))
+                        .border(1.dp, BgmiColors.BattlegroundGold.copy(alpha = 0.72f), ChamferedTacticalShape(4.dp))
                         .clickable { stationScanMode = !stationScanMode }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
                 )
                 if (mode == GameMode.BATTLE_ROYALE) {
                     Text(
                         text = if (simulatedOutsideZone) "ZONE: OUT" else "ZONE: IN",
-                        color = if (simulatedOutsideZone) palette.primaryAccent else palette.tokenGreen,
+                        color = if (simulatedOutsideZone) BgmiColors.MythicCrimson else BgmiColors.TextPrimary,
+                        fontFamily = ArmaxFonts.HudChakra,
                         fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.surface.copy(alpha = 0.85f))
-                            .border(1.dp, if (simulatedOutsideZone) palette.primaryAccent else palette.tokenGreen, RoundedCornerShape(4.dp))
+                            .clip(ChamferedTacticalShape(4.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
+                            .border(
+                                1.dp,
+                                if (simulatedOutsideZone) BgmiColors.MythicCrimson else Color.White.copy(alpha = 0.3f),
+                                ChamferedTacticalShape(4.dp),
+                            )
                             .clickable { simulatedOutsideZone = !simulatedOutsideZone }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                    )
-                }
-                Text(
-                    text = if (showMiniRadar) "UAV ON" else "UAV OFF",
-                    color = if (showMiniRadar) palette.tokenGreen else palette.textSecondary,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.surface.copy(alpha = 0.85f))
-                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
-                        .clickable { showMiniRadar = !showMiniRadar }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                )
-                activeBounds?.let { b ->
-                    Text(
-                        text = "RNG ${"%.1f".format(b.estimatedDistanceMeters)}m",
-                        color = palette.secondaryAccent,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.surface.copy(alpha = 0.85f))
-                            .border(1.dp, palette.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
                             .padding(horizontal = 7.dp, vertical = 4.dp),
                     )
                 }
                 Text(
-                    text = if (simTargetEnabled) "SIM: ${simTargetTeam.label}" else "SIM",
-                    color = if (simTargetEnabled) Color(simTargetTeam.colorHex) else palette.textSecondary,
+                    text = if (showMiniRadar) "UAV ON" else "UAV OFF",
+                    color = if (showMiniRadar) BgmiColors.TextPrimary else BgmiColors.TextSecondary,
+                    fontFamily = ArmaxFonts.HudChakra,
                     fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.surface.copy(alpha = 0.85f))
-                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
-                        .clickable {
-                            if (!simTargetEnabled) {
-                                simTargetEnabled = true
-                            } else {
-                                simTargetTeam = if (simTargetTeam == TeamColor.BLUE) TeamColor.RED else TeamColor.BLUE
-                            }
-                        }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .clip(ChamferedTacticalShape(4.dp))
+                        .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
+                        .border(
+                            1.dp,
+                            if (showMiniRadar) BgmiColors.BattlegroundGold.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.22f),
+                            ChamferedTacticalShape(4.dp),
+                        )
+                        .clickable { showMiniRadar = !showMiniRadar }
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
                 )
+                activeBounds?.let { b ->
+                    Text(
+                        text = "RNG ${"%.1f".format(b.estimatedDistanceMeters)}m",
+                        color = BgmiColors.GoldHighlight,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .clip(ChamferedTacticalShape(4.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.65f))
+                            .border(1.dp, BgmiColors.BattlegroundGold.copy(alpha = 0.55f), ChamferedTacticalShape(4.dp))
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                    )
+                }
+                if (settings.showDebugHudOverlay) {
+                    Text(
+                        text = if (simTargetEnabled) "SIM: ${simTargetTeam.label}" else "SIM",
+                        color = if (simTargetEnabled) Color(simTargetTeam.colorHex) else BgmiColors.TextSecondary,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .clip(ChamferedTacticalShape(4.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), ChamferedTacticalShape(4.dp))
+                            .clickable {
+                                if (!simTargetEnabled) {
+                                    simTargetEnabled = true
+                                } else {
+                                    simTargetTeam = if (simTargetTeam == TeamColor.BLUE) TeamColor.RED else TeamColor.BLUE
+                                }
+                            }
+                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
 
@@ -1739,226 +1818,226 @@ fun ArCombatScreen(
             )
         }
 
-        // 6. BOTTOM CONTROLS: Vitals (HP/Shield/Boost), Scopes, Ammo, HEAL, CHAT, PTT, Hold Breath, RLD, ADS & FIRE
+        // 6. BOTTOM CONTROLS: BGMI Vitals Bar, Expandable Scope Pill, Ammo, and Frosted Vector Action Rings
+        val liveAmmoFrac = (ammoInMag.toFloat() / equippedWeapon.magazineSize.coerceAtLeast(1)).coerceIn(0f, 1f)
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .displayCutoutPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom,
         ) {
-            // Left: HP / Shield / Boost + Optic switcher + Ammo
+            // Left: BGMI Segmented Vitals (Boost/HP/Vest) + Expandable Scope Switcher + Weapon/Ammo Strip
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("HP ${vitals.hp}", color = if (vitals.hp < 30) palette.primaryAccent else palette.tokenGreen, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                    Text("SH ${vitals.shield}", color = palette.secondaryAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                    Text("BST ${vitals.boost}", color = palette.diamondCyan, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                    BgmiVitalsBar(
+                        hp = vitals.hp,
+                        shield = vitals.shield,
+                        boost = vitals.boost,
+                    )
                     if (squadMode != SquadSizeMode.SOLO && vitals.isEliminated && !vitals.recallUsedThisMatch) {
                         Text(
-                            text = "RECALL (10s)",
-                            color = palette.diamondCyan,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Black,
-                            modifier = Modifier.clickable { recallChannelMs = CombatRules.RECALL_CHANNEL_MS },
+                            text = "RECALL 10s",
+                            color = BgmiColors.Obsidian,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(ChamferedTacticalShape(4.dp))
+                                .background(BgmiColors.RareBlue)
+                                .clickable { recallChannelMs = CombatRules.RECALL_CHANNEL_MS }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                         )
-                    } else if (squadMode != SquadSizeMode.SOLO && !vitals.isDbno && !vitals.isEliminated) {
+                    } else if (settings.showDebugHudOverlay && squadMode != SquadSizeMode.SOLO && !vitals.isDbno && !vitals.isEliminated) {
                         Text(
                             text = "TEST KNOCK",
-                            color = palette.textSecondary,
-                            fontSize = 7.sp,
-                            modifier = Modifier.clickable {
-                                vitals = CombatRules.applyDamage(vitals, 200, System.currentTimeMillis(), hitStunEnabled = false, supportsDbno = true)
-                            },
+                            color = BgmiColors.TextSecondary,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 7.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(ChamferedTacticalShape(3.dp))
+                                .background(BgmiColors.Obsidian.copy(alpha = 0.65f))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), ChamferedTacticalShape(3.dp))
+                                .clickable {
+                                    vitals = CombatRules.applyDamage(vitals, 200, System.currentTimeMillis(), hitStunEnabled = false, supportsDbno = true)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
                         )
                     }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    items(ScopeZoomTier.entries) { tier ->
-                        val active = tier == selectedScope
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (active) palette.primaryAccent else palette.surface.copy(alpha = 0.85f))
-                                .border(1.dp, if (active) palette.primaryAccent else palette.hairline, RoundedCornerShape(4.dp))
-                                .clickable {
-                                    selectedScope = tier
-                                    isAds = tier != ScopeZoomTier.IRON_1X
-                                    poseHelper.notifyCombatBoost()
-                                    playSfx("scope")
-                                }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = tier.label,
-                                color = if (active) Color.White else palette.textPrimary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                            )
-                        }
-                    }
-                }
+
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.surface.copy(alpha = 0.85f))
-                        .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = equippedWeapon.displayName.uppercase(),
-                        color = palette.textSecondary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = if (isReloading) "RELOADING..." else "$ammoInMag / $reserveAmmo",
-                        color = if (ammoInMag <= 5) palette.primaryAccent else palette.textPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
+                    // BGMI Weapon & Bold Chakra Petch Ammo Pill
+                    Row(
+                        modifier = Modifier
+                            .clip(ChamferedTacticalShape(4.dp))
+                            .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
+                            .border(1.dp, Color.White.copy(alpha = 0.2f), ChamferedTacticalShape(4.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = equippedWeapon.displayName.uppercase(),
+                            color = BgmiColors.GoldHighlight,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        if (isReloading) {
+                            Text(
+                                text = "RELOADING...",
+                                color = BgmiColors.BattlegroundGold,
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = "$ammoInMag",
+                                    color = if (ammoInMag <= 5) BgmiColors.MythicCrimson else BgmiColors.TextPrimary,
+                                    fontFamily = ArmaxFonts.HudChakra,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Text(
+                                    text = "/ $reserveAmmo",
+                                    color = BgmiColors.TextSecondary,
+                                    fontFamily = ArmaxFonts.HudChakra,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact BGMI-style expandable Scope Switcher pill
+                    BgmiExpandableScopePill(
+                        selectedScope = selectedScope,
+                        expanded = scopePickerExpanded,
+                        onToggleExpanded = { scopePickerExpanded = !scopePickerExpanded },
+                        onSelectScope = { tier ->
+                            selectedScope = tier
+                            isAds = tier != ScopeZoomTier.IRON_1X
+                            poseHelper.notifyCombatBoost()
+                            playSfx("scope")
+                        },
                     )
                 }
             }
 
-            // Right: HEAL, CHAT, PTT, Hold Breath, RLD, ADS, and FIRE
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (mode == GameMode.BATTLE_ROYALE) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.surface.copy(alpha = 0.85f))
-                            .border(1.dp, palette.secondaryAccent, RoundedCornerShape(4.dp))
-                            .clickable {
-                                val drop = BrLootCatalog.rollGroundDrop()
-                                activeLootDrop = drop
-                                if (drop.shieldBonus > 0) vitals = vitals.copy(shield = (vitals.shield + drop.shieldBonus).coerceAtMost(100))
-                                playSfx("hit")
-                            }
-                            .padding(horizontal = 7.dp, vertical = 6.dp),
-                    ) {
-                        Text("LOOT", color = palette.secondaryAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.surface.copy(alpha = 0.85f))
-                        .border(1.dp, palette.tokenGreen, RoundedCornerShape(4.dp))
-                        .clickable { showHealWheel = !showHealWheel }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+            // Right: Frosted Tactical Circular Vector Controls + BGMI Radial-Ammo Fire Trigger
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.Bottom) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("HEAL", color = palette.tokenGreen, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(palette.surface.copy(alpha = 0.85f))
-                        .border(1.dp, palette.secondaryAccent, RoundedCornerShape(4.dp))
-                        .clickable { showQuickChat = !showQuickChat }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                ) {
-                    Text("CHAT", color = palette.secondaryAccent, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                }
-                if (settings.pttVoiceEnabled) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (pttActive) palette.tokenGreen else palette.surface.copy(alpha = 0.85f))
-                            .border(1.dp, palette.tokenGreen, RoundedCornerShape(4.dp))
-                            .clickable {
-                                pttActive = !pttActive
-                                if (pttActive) pttRadio.startTransmitting() else pttRadio.stopTransmitting()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = if (pttActive) "MIC ON" else "PTT",
-                            color = if (pttActive) Color(0xFF111318) else palette.tokenGreen,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (mode == GameMode.BATTLE_ROYALE) {
+                            BgmiTacticalIconButton(
+                                icon = BgmiHudIconType.LOOT,
+                                size = 40.dp,
+                                label = "LOOT",
+                                onClick = {
+                                    val drop = BrLootCatalog.rollGroundDrop()
+                                    activeLootDrop = drop
+                                    if (drop.shieldBonus > 0) vitals = vitals.copy(shield = (vitals.shield + drop.shieldBonus).coerceAtMost(100))
+                                    playSfx("hit")
+                                },
+                            )
+                        }
+                        BgmiTacticalIconButton(
+                            icon = BgmiHudIconType.HEAL,
+                            active = showHealWheel,
+                            size = 42.dp,
+                            onClick = { showHealWheel = !showHealWheel },
                         )
+                        BgmiTacticalIconButton(
+                            icon = BgmiHudIconType.CHAT,
+                            active = showQuickChat,
+                            size = 42.dp,
+                            onClick = { showQuickChat = !showQuickChat },
+                        )
+                        if (settings.pttVoiceEnabled) {
+                            BgmiTacticalIconButton(
+                                icon = BgmiHudIconType.PTT,
+                                active = pttActive,
+                                size = 42.dp,
+                                onClick = {
+                                    pttActive = !pttActive
+                                    if (pttActive) pttRadio.startTransmitting() else pttRadio.stopTransmitting()
+                                },
+                            )
+                        }
+                        if (isAds && selectedScope.hasSway) {
+                            BgmiTacticalIconButton(
+                                icon = BgmiHudIconType.HOLD_BREATH,
+                                active = isHoldingBreath,
+                                size = 44.dp,
+                                label = if (isHoldingBreath) "LOCK" else "HOLD",
+                                onClick = { isHoldingBreath = !isHoldingBreath },
+                            )
+                        }
+                    }
+
+                    val rldLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.RELOAD)
+                    val adsLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.ADS_SCOPE)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (rldLayout.visible) {
+                            BgmiTacticalIconButton(
+                                icon = BgmiHudIconType.RELOAD,
+                                active = isReloading,
+                                size = 46.dp * rldLayout.scale.coerceIn(0.6f, 1.5f),
+                                opacity = rldLayout.opacity,
+                                onClick = performReload,
+                            )
+                        }
+                        if (adsLayout.visible) {
+                            BgmiTacticalIconButton(
+                                icon = BgmiHudIconType.ADS,
+                                active = isAds,
+                                size = 54.dp * adsLayout.scale.coerceIn(0.6f, 1.5f),
+                                opacity = adsLayout.opacity,
+                                label = if (isAds) selectedScope.label else null,
+                                onClick = {
+                                    isAds = !isAds
+                                    poseHelper.notifyCombatBoost()
+                                    playSfx("scope")
+                                },
+                            )
+                        }
                     }
                 }
-                if (isAds && selectedScope.hasSway) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (isHoldingBreath) palette.diamondCyan else palette.surface.copy(alpha = 0.85f))
-                            .border(1.5.dp, palette.diamondCyan, RoundedCornerShape(4.dp))
-                            .clickable { isHoldingBreath = !isHoldingBreath }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = if (isHoldingBreath) "BREATH LOCKED" else "HOLD BREATH",
-                            color = if (isHoldingBreath) Color(0xFF111318) else palette.diamondCyan,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
-                }
-                val rldLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.RELOAD)
-                val adsLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.ADS_SCOPE)
+
                 val rFireLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.RIGHT_FIRE)
-                if (rldLayout.visible) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp * rldLayout.scale.coerceIn(0.6f, 1.5f))
-                            .graphicsLayer { alpha = rldLayout.opacity }
-                            .clip(CircleShape)
-                            .background(palette.surface.copy(alpha = 0.85f))
-                            .border(1.5.dp, palette.hairline, CircleShape)
-                            .clickable(onClick = performReload),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("RLD", color = palette.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-                if (adsLayout.visible) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp * adsLayout.scale.coerceIn(0.6f, 1.5f))
-                            .graphicsLayer { alpha = adsLayout.opacity }
-                            .clip(CircleShape)
-                            .background(if (isAds) palette.secondaryAccent else palette.surface.copy(alpha = 0.85f))
-                            .border(2.dp, palette.secondaryAccent, CircleShape)
-                            .clickable {
-                                isAds = !isAds
-                                poseHelper.notifyCombatBoost()
-                                playSfx("scope")
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (isAds) selectedScope.label else "ADS",
-                            color = if (isAds) Color(0xFF111318) else palette.secondaryAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Black,
-                        )
-                    }
-                }
                 if (rFireLayout.visible) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp * rFireLayout.scale.coerceIn(0.6f, 1.5f))
-                            .graphicsLayer { alpha = rFireLayout.opacity }
-                            .clip(CircleShape)
-                            .background(palette.primaryAccent.copy(alpha = 0.90f))
-                            .border(3.dp, Color.White, CircleShape)
-                            .clickable(onClick = performFire),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("FIRE", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    }
+                    BgmiFireButton(
+                        ammoFraction = liveAmmoFrac,
+                        size = 78.dp * rFireLayout.scale.coerceIn(0.6f, 1.5f),
+                        opacity = rFireLayout.opacity,
+                        onClick = performFire,
+                    )
                 }
             }
         }
@@ -1966,20 +2045,16 @@ fun ArCombatScreen(
         // Optional Left Fire Button (enabled in Claw 4-Finger & Custom HUD layouts)
         val lFireLayout = settings.hudLayout.placementOf(com.promyth74.armax.core.HudElementId.LEFT_FIRE)
         if (lFireLayout.visible && !matchEnded) {
-            Box(
+            BgmiFireButton(
+                ammoFraction = liveAmmoFrac,
+                size = 60.dp * lFireLayout.scale.coerceIn(0.6f, 1.5f),
+                opacity = lFireLayout.opacity,
+                onClick = performFire,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 18.dp, bottom = 36.dp)
-                    .size(58.dp * lFireLayout.scale.coerceIn(0.6f, 1.5f))
-                    .graphicsLayer { alpha = lFireLayout.opacity }
-                    .clip(CircleShape)
-                    .background(palette.primaryAccent.copy(alpha = 0.85f))
-                    .border(2.dp, Color.White, CircleShape)
-                    .clickable(onClick = performFire),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("L-FIRE", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Black)
-            }
+                    .displayCutoutPadding()
+                    .padding(start = 18.dp, bottom = 36.dp),
+            )
         }
 
         // 7. DBNO Knocked Bleed-Out & 5s Squad Revive Overlay

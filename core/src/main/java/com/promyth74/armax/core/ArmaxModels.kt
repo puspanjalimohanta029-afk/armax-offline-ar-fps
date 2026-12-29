@@ -152,11 +152,11 @@ enum class TacticalFontOption(val id: String, val label: String, val description
 
 @Serializable
 enum class SkinRarity(val label: String, val tintHex: Long) {
-    STANDARD("STANDARD", 0xFFB0BEC5),
+    STANDARD("STANDARD", 0xFF9BA3B0),
     RARE("RARE", 0xFF29B6F6),
     EPIC("EPIC", 0xFFAB47BC),
-    LEGENDARY("LEGENDARY", 0xFFFFD426),
-    MYTHIC("MYTHIC", 0xFFFF4655),
+    LEGENDARY("LEGENDARY", 0xFFEC407A),
+    MYTHIC("MYTHIC", 0xFFE53935),
 }
 
 @Serializable
@@ -195,19 +195,19 @@ enum class AttachmentSlot { OPTIC, BARREL, GRIP, MAGAZINE, STOCK }
 data class BlasterBuild(
     val baseWeaponId: String,
     val attachments: List<BlasterAttachment> = emptyList(),
-    val beamColorHex: Long = 0xFFFF4655,
+    val beamColorHex: Long = 0xFFEBB014,
     val skinRarity: SkinRarity = SkinRarity.STANDARD,
 )
 
 @Serializable
 data class ArmaxThemeConfig(
-    val primaryAccentHex: Long = 0xFFFF4655,
-    val secondaryAccentHex: Long = 0xFFFFD426,
-    val panelTintHex: Long = 0xFF161920,
-    val crosshairColorHex: Long = 0xFF2CE59B,
+    val primaryAccentHex: Long = 0xFFEBB014, // BGMI Battleground Gold
+    val secondaryAccentHex: Long = 0xFFFFDE40, // BGMI Gold Highlight
+    val panelTintHex: Long = 0xFF14171D, // BGMI Tactical Glass Panel
+    val crosshairColorHex: Long = 0xFFF4F6F8, // Crisp Tactical White
     val hitmarkerColorHex: Long = 0xFFFFFFFF,
-    val headshotColorHex: Long = 0xFFFF4655,
-    val hudOpacity: Float = 0.90f,
+    val headshotColorHex: Long = 0xFFE53935, // Combat Crimson
+    val hudOpacity: Float = 0.88f,
     val fontOption: TacticalFontOption = TacticalFontOption.TACTICAL_SANS,
     val customFontPath: String? = null,
     val customFontName: String? = null,
@@ -280,6 +280,8 @@ data class ArmaxSettings(
     val bestZombieWave: Int = 0,
     // Auto-Highlight Clip Recorder (OFF by default in OPPO F11 Smooth preset for thermal safety)
     val highlightRecorderEnabled: Boolean = false,
+    // Optional Developer/Debug HUD overlay (TEST KNOCK, SIM, ARCore status) — OFF by default
+    val showDebugHudOverlay: Boolean = false,
     // BGMI-style Custom HUD Layout Editor (3 saveable profiles)
     val hudLayout: HudLayoutConfig = HudLayoutConfig(),
     // Theme & Custom Assets

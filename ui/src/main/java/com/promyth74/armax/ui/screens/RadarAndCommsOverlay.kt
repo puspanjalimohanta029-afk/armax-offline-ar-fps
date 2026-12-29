@@ -61,43 +61,63 @@ fun TopCompassBar(
     val normalized = ((headingDeg % 360f) + 360f) % 360f
 
     Column(
-        modifier = modifier.width(280.dp),
+        modifier = modifier.width(320.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(26.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color.Black.copy(alpha = 0.55f))
-                .border(1.dp, palette.hairline.copy(alpha = 0.8f), RoundedCornerShape(4.dp)),
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color(0xFF090907).copy(alpha = 0.72f),
+                            Color(0xFF090907).copy(alpha = 0.78f),
+                            Color(0xFF090907).copy(alpha = 0.72f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width / 2f
-                val pxPerDeg = size.width / 120f
+                val pxPerDeg = size.width / 140f
 
-                for (degOffset in -60..60 step 15) {
+                for (degOffset in -65..65 step 5) {
                     val x = cx + degOffset * pxPerDeg
-                    val isMajor = ((normalized.toInt() + degOffset + 360) % 45) < 8
+                    val absDeg = ((normalized.toInt() + degOffset) % 360 + 360) % 360
+                    val isCardinal = absDeg % 90 < 4 || absDeg % 90 > 86
+                    val isMajor = absDeg % 15 < 4 || absDeg % 15 > 11
                     drawLine(
-                        color = if (isMajor) palette.textPrimary else palette.textSecondary.copy(alpha = 0.5f),
+                        color = when {
+                            isCardinal -> Color(0xFFFFDE40)
+                            isMajor -> Color(0xFFF4F6F8).copy(alpha = 0.85f)
+                            else -> Color(0xFFF4F6F8).copy(alpha = 0.35f)
+                        },
                         start = Offset(x, size.height),
-                        end = Offset(x, if (isMajor) size.height * 0.45f else size.height * 0.72f),
-                        strokeWidth = if (isMajor) 2f else 1f,
+                        end = Offset(x, if (isCardinal) size.height * 0.38f else if (isMajor) size.height * 0.58f else size.height * 0.78f),
+                        strokeWidth = if (isCardinal) 2.2f else if (isMajor) 1.4f else 0.9f,
                     )
                 }
 
-                // Target blip icons projected on compass ribbon
+                // Target blip pips projected onto compass ribbon
                 blips.forEach { blip ->
                     val rel = DamageDirectionCalculator.relativeBearingDeg(normalized, blip.absoluteBearingDeg)
-                    if (rel in -58f..58f) {
+                    if (rel in -64f..64f) {
                         val bx = cx + rel * pxPerDeg
-                        drawCircle(Color(blip.type.colorHex), radius = 4f, center = Offset(bx, 6f))
+                        drawCircle(Color(blip.type.colorHex), radius = 3.8f, center = Offset(bx, 5.5f))
                     }
                 }
 
-                // Center chevron marker
-                drawLine(palette.secondaryAccent, Offset(cx, 0f), Offset(cx, 9f), strokeWidth = 2.5f)
+                // Center amber heading chevron pointer ▼
+                val chevron = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx, 8f)
+                    lineTo(cx - 5f, 0f)
+                    lineTo(cx + 5f, 0f)
+                    close()
+                }
+                drawPath(chevron, color = Color(0xFFEBB014))
             }
 
             val cardinal = when {
@@ -111,28 +131,27 @@ fun TopCompassBar(
                 else -> "NW"
             }
 
-            Row(
+            Text(
+                text = "$cardinal ${normalized.toInt()}°",
+                color = Color(0xFFFFDE40),
+                fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.HudChakra,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(top = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "$cardinal ${normalized.toInt()}°",
-                    color = palette.secondaryAccent,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Black,
-                )
-            }
+                    .padding(top = 6.dp),
+            )
         }
-        Text(
-            text = gpsMode.label,
-            color = if (gpsMode == GpsRadarMode.GPS_LOCKED) palette.tokenGreen else palette.textSecondary,
-            fontSize = 7.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 0.8.sp,
-        )
+        if (gpsMode == GpsRadarMode.GPS_LOCKED) {
+            Text(
+                text = "GPS LOCK",
+                color = palette.tokenGreen,
+                fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.HudChakra,
+                fontSize = 6.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+            )
+        }
     }
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -214,80 +215,110 @@ fun ArmaxLobbyRoot(
                 }
 
                 AppStage.LOBBY -> {
-                    TopographicBackdrop(modifier = Modifier.fillMaxSize())
+                    com.promyth74.armax.ui.theme.BgmiHangarBackdrop(modifier = Modifier.fillMaxSize())
 
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .displayCutoutPadding()
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        // TOP HORIZONTAL NAVIGATION BAR + LIVE CURRENCY DISPLAY
+                        // TOP HORIZONTAL BGMI NAVIGATION BAR + STRICTLY HORIZONTAL CURRENCY PILLS
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
                             ) {
+                                // Gold & Obsidian ARMAX emblem badge
                                 Box(
                                     modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(palette.primaryAccent)
+                                        .size(28.dp)
+                                        .clip(com.promyth74.armax.ui.theme.ChamferedTacticalShape(5.dp))
+                                        .background(com.promyth74.armax.ui.theme.BgmiColors.GoldCtaGradient)
                                         .clickable { activeTab = TopNavTab.PLAY },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(text = "A", color = Color.White, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                                    Text(
+                                        text = "A",
+                                        color = com.promyth74.armax.ui.theme.BgmiColors.Obsidian,
+                                        fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.DisplayTeko,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 20.sp,
+                                    )
                                 }
                                 Text(
                                     text = "ARMAX",
-                                    color = palette.textPrimary,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 14.sp,
-                                    letterSpacing = 1.6.sp,
+                                    color = com.promyth74.armax.ui.theme.BgmiColors.TextPrimary,
+                                    fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.DisplayTeko,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp,
+                                    letterSpacing = 2.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                TopNavTab.entries.forEach { tab ->
-                                    val isSelected = tab == activeTab
-                                    Column(
-                                        modifier = Modifier
-                                            .clickable { activeTab = tab }
-                                            .padding(horizontal = 5.dp, vertical = 3.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                    ) {
-                                        Text(
-                                            text = tab.label,
-                                            color = if (isSelected) palette.textPrimary else palette.textSecondary,
-                                            fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
-                                            fontSize = 10.sp,
-                                            letterSpacing = 0.7.sp,
-                                            maxLines = 1,
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Box(
+                                Spacer(modifier = Modifier.width(4.dp))
+                                androidx.compose.foundation.lazy.LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    items(TopNavTab.entries.size) { idx ->
+                                        val tab = TopNavTab.entries[idx]
+                                        val isSelected = tab == activeTab
+                                        Column(
                                             modifier = Modifier
-                                                .width(if (isSelected) 24.dp else 0.dp)
-                                                .height(2.dp)
-                                                .background(palette.primaryAccent),
-                                        )
+                                                .clip(com.promyth74.armax.ui.theme.ChamferedTacticalShape(3.dp))
+                                                .background(
+                                                    if (isSelected) palette.primaryAccent.copy(alpha = 0.14f)
+                                                    else Color.Transparent,
+                                                )
+                                                .clickable { activeTab = tab }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(
+                                                text = tab.label,
+                                                color = if (isSelected) palette.secondaryAccent else palette.textSecondary,
+                                                fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.HudChakra,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 9.5.sp,
+                                                letterSpacing = 0.8.sp,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(if (isSelected) 28.dp else 0.dp)
+                                                    .height(2.dp)
+                                                    .background(palette.primaryAccent),
+                                            )
+                                        }
                                     }
                                 }
                             }
 
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            // Strictly horizontal, non-wrapping currency row (AC / AD / AT)
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                CurrencyPill("AC", wallet.coins.toString(), palette.secondaryAccent)
-                                CurrencyPill("AD", wallet.diamonds.toString(), palette.diamondCyan)
-                                CurrencyPill("AT", wallet.tokens.toString(), palette.tokenGreen)
+                                com.promyth74.armax.ui.theme.BgmiCurrencyPill("AC", wallet.coins.toString(), com.promyth74.armax.ui.theme.BgmiColors.BattlegroundGold)
+                                com.promyth74.armax.ui.theme.BgmiCurrencyPill("AD", wallet.diamonds.toString(), com.promyth74.armax.ui.theme.BgmiColors.RareBlue)
+                                com.promyth74.armax.ui.theme.BgmiCurrencyPill("AT", wallet.tokens.toString(), com.promyth74.armax.ui.theme.BgmiColors.HarvestAmber)
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         // ACTIVE SCREEN CONTENT
                         Box(

@@ -19,20 +19,20 @@ import com.promyth74.armax.core.TacticalFontOption
 import java.io.File
 
 /**
- * Legacy static token defaults kept for quick fallback references.
+ * BGMI Tactical Gold default tokens (user-customizable in Settings -> Interface & Theme).
  */
 object ArmaxColors {
-    val Background = Color(0xFF0E1014)
-    val Surface = Color(0xFF161920)
-    val SurfaceElevated = Color(0xFF1E222B)
-    val CoralPrimary = Color(0xFFFF4655)
-    val CrimsonDeep = Color(0xFF8E1324)
-    val GoldAccent = Color(0xFFFFD426)
-    val DiamondCyan = Color(0xFF4FC3F7)
-    val OnlineGreen = Color(0xFF2CE59B)
-    val TextPrimary = Color(0xFFF5F7FA)
-    val TextSecondary = Color(0xFF9EA6B5)
-    val Hairline = Color(0xFF2B313E)
+    val Background = BgmiColors.Obsidian
+    val Surface = BgmiColors.GlassPanel
+    val SurfaceElevated = Color(0xFF1E222A)
+    val CoralPrimary = BgmiColors.BattlegroundGold
+    val CrimsonDeep = BgmiColors.HangarHaze
+    val GoldAccent = BgmiColors.GoldHighlight
+    val DiamondCyan = BgmiColors.RareBlue
+    val OnlineGreen = BgmiColors.TokenEmerald
+    val TextPrimary = BgmiColors.TextPrimary
+    val TextSecondary = BgmiColors.TextSecondary
+    val Hairline = BgmiColors.PanelBorder
     val TopographicLine = Color(0xFF1E222B)
 }
 
@@ -56,21 +56,21 @@ data class ArmaxPalette(
 )
 
 val DefaultArmaxPalette = ArmaxPalette(
-    background = ArmaxColors.Background,
-    surface = ArmaxColors.Surface,
-    surfaceElevated = ArmaxColors.SurfaceElevated,
-    primaryAccent = ArmaxColors.CoralPrimary,
-    secondaryAccent = ArmaxColors.GoldAccent,
-    crimsonDeep = ArmaxColors.CrimsonDeep,
-    diamondCyan = ArmaxColors.DiamondCyan,
-    tokenGreen = ArmaxColors.OnlineGreen,
-    textPrimary = ArmaxColors.TextPrimary,
-    textSecondary = ArmaxColors.TextSecondary,
-    hairline = ArmaxColors.Hairline,
-    crosshair = ArmaxColors.OnlineGreen,
+    background = BgmiColors.Obsidian,
+    surface = BgmiColors.GlassPanel,
+    surfaceElevated = Color(0xFF1E222A),
+    primaryAccent = BgmiColors.BattlegroundGold,
+    secondaryAccent = BgmiColors.GoldHighlight,
+    crimsonDeep = BgmiColors.HangarHaze,
+    diamondCyan = BgmiColors.RareBlue,
+    tokenGreen = BgmiColors.TokenEmerald,
+    textPrimary = BgmiColors.TextPrimary,
+    textSecondary = BgmiColors.TextSecondary,
+    hairline = BgmiColors.PanelBorder,
+    crosshair = BgmiColors.TextPrimary,
     hitmarker = Color.White,
-    headshot = ArmaxColors.CoralPrimary,
-    hudOpacity = 0.90f,
+    headshot = BgmiColors.MythicCrimson,
+    hudOpacity = 0.88f,
 )
 
 val LocalArmaxPalette = staticCompositionLocalOf { DefaultArmaxPalette }
@@ -87,22 +87,28 @@ fun resolveFontFamily(option: TacticalFontOption, customFontPath: String?): Font
         }
     }
     return when (option) {
-        TacticalFontOption.TACTICAL_SANS -> FontFamily.SansSerif
-        TacticalFontOption.MILITARY_MONO -> FontFamily.Monospace
-        TacticalFontOption.CONDENSED_BOLD -> FontFamily(Typeface.create("sans-serif-condensed", Typeface.NORMAL))
-        TacticalFontOption.CYBER_SERIF -> FontFamily.Serif
-        TacticalFontOption.CUSTOM_FILE -> FontFamily.SansSerif
+        TacticalFontOption.TACTICAL_SANS -> ArmaxFonts.HudChakra
+        TacticalFontOption.MILITARY_MONO -> ArmaxFonts.TechOxanium
+        TacticalFontOption.CONDENSED_BOLD -> ArmaxFonts.DisplayTeko
+        TacticalFontOption.CYBER_SERIF -> ArmaxFonts.BodyRajdhani
+        TacticalFontOption.CUSTOM_FILE -> ArmaxFonts.HudChakra
     }
 }
 
-private fun buildTypography(fontFamily: FontFamily): Typography = Typography(
-    displaySmall = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 2.sp),
-    headlineSmall = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Black, fontSize = 20.sp, letterSpacing = 1.4.sp),
-    titleMedium = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 1.sp),
-    bodyMedium = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp),
-    bodySmall = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Normal, fontSize = 10.sp),
-    labelMedium = TextStyle(fontFamily = fontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.8.sp),
-)
+private fun buildTypography(fontFamily: FontFamily): Typography {
+    val useCustom = fontFamily != ArmaxFonts.HudChakra
+    val displayFamily = if (useCustom) fontFamily else ArmaxFonts.DisplayTeko
+    val hudFamily = if (useCustom) fontFamily else ArmaxFonts.HudChakra
+    val bodyFamily = if (useCustom) fontFamily else ArmaxFonts.BodyRajdhani
+    return Typography(
+        displaySmall = TextStyle(fontFamily = displayFamily, fontWeight = FontWeight.Bold, fontSize = 32.sp, letterSpacing = 2.sp),
+        headlineSmall = TextStyle(fontFamily = displayFamily, fontWeight = FontWeight.Bold, fontSize = 24.sp, letterSpacing = 1.6.sp),
+        titleMedium = TextStyle(fontFamily = hudFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 1.sp),
+        bodyMedium = TextStyle(fontFamily = bodyFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+        bodySmall = TextStyle(fontFamily = bodyFamily, fontWeight = FontWeight.Medium, fontSize = 10.sp),
+        labelMedium = TextStyle(fontFamily = hudFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.8.sp),
+    )
+}
 
 @Composable
 fun ArmaxTheme(

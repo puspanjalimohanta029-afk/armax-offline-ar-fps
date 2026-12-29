@@ -325,15 +325,16 @@ fun MatchResultsMvpOverlay(
             Column(modifier = Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = when {
-                        stats.victory && stats.mode.name == "BATTLE_ROYALE" -> "ARMAX VICTORY · #1/${stats.totalParticipants}"
-                        stats.victory -> "VICTORY · ${stats.mode.label}"
+                        stats.victory && stats.mode.name == "BATTLE_ROYALE" -> "WINNER WINNER — ARMAX VICTORY #1/${stats.totalParticipants}"
+                        stats.victory -> "WINNER WINNER — ARMAX VICTORY"
                         stats.mode.name == "BATTLE_ROYALE" -> "ELIMINATED · #${stats.placement}/${stats.totalParticipants}"
                         else -> "MATCH COMPLETE · ${stats.mode.label}"
                     },
-                    color = bannerColor,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.2.sp,
+                    color = if (stats.victory) com.promyth74.armax.ui.theme.BgmiColors.GoldHighlight else bannerColor,
+                    fontFamily = com.promyth74.armax.ui.theme.ArmaxFonts.DisplayTeko,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.6.sp,
                 )
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
