@@ -451,6 +451,7 @@ fun ArCombatScreen(
         cameraController.applyHardwareZoomRatio(smoothHwZoom)
     }
 
+    val hapticsEngine = remember { ArmaxHapticsEngine(context) }
     val audioHeartbeatMs by audioDirector.heartbeatPulseMs.collectAsState()
     var lastVignetteBeatMs by remember { mutableLongStateOf(0L) }
     var heartbeatVignetteAlpha by remember { mutableFloatStateOf(0f) }
@@ -537,7 +538,6 @@ fun ArCombatScreen(
     }
     val activeBounds = latestPose?.bounds ?: if (simTargetEnabled) HitBoxEvaluator.extractTargetBounds(simPose) else null
 
-    val hapticsEngine = remember { ArmaxHapticsEngine(context) }
     val weaponHapticProfile = remember(equippedWeapon.category) {
         when (equippedWeapon.category) {
             "SMG", "PISTOL" -> HapticProfile.LIGHT_20MS
