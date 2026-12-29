@@ -29,6 +29,8 @@ android {
 
 dependencies {
     api(libs.androidx.core.ktx)
+    api(libs.androidx.lifecycle.process)
+    api(libs.androidx.media3.exoplayer)
     api(libs.kotlinx.coroutines.android)
     api(libs.kotlinx.serialization.json)
     api(libs.androidx.datastore.preferences)

@@ -273,6 +273,18 @@ object ArmaxAudioCatalog {
     const val BGM_COMBAT_RUSH = "audio/default_sfx/ui_and_bgm/bgm_combat_rush.ogg"
     const val BGM_HURRY_UP = "audio/default_sfx/ui_and_bgm/bgm_hurry_up.ogg"
 
+    // Horror-Inspired Adaptive Emotional Score Stems & Micro-Stingers (generated offline in score_stems/)
+    const val STEM_LOBBY_PULSE = "audio/score_stems/stem_lobby_pulse.ogg"
+    const val STEM_STEALTH_DRONE = "audio/score_stems/stem_stealth_drone.ogg"
+    const val STEM_TENSION_RISER = "audio/score_stems/stem_tension_riser.ogg"
+    const val STEM_COMBAT_DRIVE = "audio/score_stems/stem_combat_drive.ogg"
+    const val STEM_PANIC_CLUTCH = "audio/score_stems/stem_panic_clutch.ogg"
+    const val SFX_HEARTBEAT = "audio/score_stems/sfx_heartbeat_lubdub.ogg"
+    const val SFX_ZONE_SIREN = "audio/score_stems/sfx_zone_siren.ogg"
+    const val SFX_TINNITUS_BREATH = "audio/score_stems/sfx_tinnitus_breath.ogg"
+    const val SFX_ELIM_SUBDROP = "audio/score_stems/sfx_elim_subdrop.ogg"
+    const val STINGER_DEFEAT = "audio/score_stems/sfx_stinger_defeat.ogg"
+
     val allCorePaths: List<String> = listOf(
         HIT_MARKER, HEADSHOT, KILL_CONFIRM, ARMOR_BREAK, HIT_STUN_ZAP, LOW_AMMO, PLAYER_WARNING,
         DRY_FIRE, BLASTER_DRY_FIRE, SCOPE_ADS, WEAPON_RAISE, MODE_SWITCH,
@@ -280,5 +292,7 @@ object ArmaxAudioCatalog {
         DRONE_LASER_FIRE, DRONE_DEATH, DRONE_SHORT_CIRCUIT, ZOMBIE_GROWL, ZOMBIE_HIT,
         UI_CLICK, UI_TAB_SWITCH, UI_DENIED, STINGER_VICTORY, STINGER_BOSS_WARNING,
         BGM_LOBBY, BGM_COMBAT_DNB, BGM_COMBAT_RUSH, BGM_HURRY_UP,
+        STEM_LOBBY_PULSE, STEM_STEALTH_DRONE, STEM_TENSION_RISER, STEM_COMBAT_DRIVE, STEM_PANIC_CLUTCH,
+        SFX_HEARTBEAT, SFX_ZONE_SIREN, SFX_TINNITUS_BREATH, SFX_ELIM_SUBDROP, STINGER_DEFEAT,
     )
 }

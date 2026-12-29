@@ -27,6 +27,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -358,13 +360,79 @@ fun SettingsContent(
 
                     SettingsTab.AUDIO -> {
                         item {
-                            SettingsSliderRow("Music / BGM Volume", draft.musicVolume, valueLabel = "${(draft.musicVolume * 100).toInt()}%") {
-                                draft = draft.copy(musicVolume = it)
+                            val director = remember { com.promyth74.armax.core.ArmaxEmotionalAudioDirector.getInstance(context) }
+                            val activeState by director.currentState.collectAsState()
+                            LaunchedEffect(draft.masterVolume, draft.emotionalScoreVolume, draft.horrorTensionVolume, draft.sfxVolume, draft.uiVolume) {
+                                director.updateSettings(draft)
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(palette.background.copy(alpha = 0.72f))
+                                    .border(1.dp, palette.primaryAccent.copy(alpha = 0.55f), RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = "HORROR-INSPIRED EMOTIONAL SCORE · ACTIVE: ${activeState.label.uppercase()}",
+                                    color = palette.secondaryAccent,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    items(
+                                        listOf(
+                                            null to "AUTO",
+                                            com.promyth74.armax.core.EmotionalAudioState.STATE_LOBBY to "LOBBY",
+                                            com.promyth74.armax.core.EmotionalAudioState.STATE_STEALTH to "STEALTH",
+                                            com.promyth74.armax.core.EmotionalAudioState.STATE_TENSION_RISING to "TENSION",
+                                            com.promyth74.armax.core.EmotionalAudioState.STATE_COMBAT to "COMBAT",
+                                            com.promyth74.armax.core.EmotionalAudioState.STATE_PANIC_CLUTCH to "PANIC",
+                                        ),
+                                    ) { (st, lbl) ->
+                                        val isCurrent = st != null && st == activeState
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(if (isCurrent) palette.primaryAccent else palette.surface)
+                                                .border(1.dp, if (isCurrent) palette.secondaryAccent else palette.hairline, RoundedCornerShape(4.dp))
+                                                .clickable {
+                                                    director.auditionEmotionalState(st)
+                                                    onNotify(if (st == null) "Score returned to automatic tracking." else "Auditioning ${st.label}")
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                text = lbl,
+                                                color = if (isCurrent) Color(0xFF090907) else palette.textPrimary,
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.Black,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        item {
+                            SettingsSliderRow("Master Volume", draft.masterVolume, valueLabel = "${(draft.masterVolume * 100).toInt()}%") {
+                                draft = draft.copy(masterVolume = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow("Emotional Score (3-Stem BGM)", draft.emotionalScoreVolume, valueLabel = "${(draft.emotionalScoreVolume * 100).toInt()}%") {
+                                draft = draft.copy(emotionalScoreVolume = it, musicVolume = it)
                             }
                         }
                         item {
                             SettingsSliderRow("Weapon & Combat SFX", draft.sfxVolume, valueLabel = "${(draft.sfxVolume * 100).toInt()}%") {
                                 draft = draft.copy(sfxVolume = it)
+                            }
+                        }
+                        item {
+                            SettingsSliderRow("Horror Tension & Heartbeat", draft.horrorTensionVolume, valueLabel = "${(draft.horrorTensionVolume * 100).toInt()}%") {
+                                draft = draft.copy(horrorTensionVolume = it)
                             }
                         }
                         item {
@@ -381,6 +449,14 @@ fun SettingsContent(
                             ToggleStepper("PTT Squad Voice Radio (UDP 7476)", draft.pttVoiceEnabled) {
                                 draft = draft.copy(pttVoiceEnabled = it)
                             }
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            CustomAudioManagerPanel(
+                                customAudio = draft.customAudio,
+                                onUpdateAudio = { draft = draft.copy(customAudio = it) },
+                                onNotify = onNotify,
+                            )
                         }
                     }
 

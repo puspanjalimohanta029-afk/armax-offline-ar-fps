@@ -387,33 +387,12 @@ fun ArCombatScreen(
         }
     }
 
-    // SoundPool wired to our categorized audio suite
-    val soundPool = remember {
-        SoundPool.Builder()
-            .setMaxStreams(8)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
-            .build()
-    }
-    val soundIds = remember {
-        fun load(path: String): Int = runCatching {
-            context.assets.openFd(path).use { soundPool.load(it, 1) }
-        }.getOrDefault(0)
-
-        mapOf(
-            "fire" to load(equippedWeapon.sfxFireAsset),
-            "reload" to load(equippedWeapon.sfxReloadAsset),
-            "hit" to load(ArmaxAudioCatalog.HIT_MARKER),
-            "headshot" to load(ArmaxAudioCatalog.HEADSHOT),
-            "kill" to load(ArmaxAudioCatalog.KILL_CONFIRM),
-            "scope" to load(ArmaxAudioCatalog.SCOPE_ADS),
-            "shield" to load(ArmaxAudioCatalog.HIT_STUN_ZAP),
-        )
-    }
+    // Application-scoped singleton Audio Director (zero focus conflicts, seamless emotional score + 16-stream SoundPool)
+    val audioDirector = remember { com.promyth74.armax.core.ArmaxEmotionalAudioDirector.getInstance(context) }
+    var lastFiredMs by remember { mutableLongStateOf(-10_000L) }
+    var lastDamagedMs by remember { mutableLongStateOf(-10_000L) }
+    var prevVitalsHp by remember { mutableIntStateOf(vitals.hp) }
+    var prevZonePhase by remember { mutableIntStateOf(brZone.phase) }
 
     DisposableEffect(Unit) {
         poseHelper.initialize(useGpuIfAvailable = false)
@@ -426,7 +405,7 @@ fun ArCombatScreen(
             pttRadio.release()
             poseHelper.close()
             cameraController.release()
-            soundPool.release()
+            // Never release singleton audioDirector — it smoothly crossfades back to Lobby!
         }
     }
 
@@ -519,8 +498,78 @@ fun ArCombatScreen(
     }
 
     val playSfx: (String) -> Unit = { key ->
-        val id = soundIds[key] ?: 0
-        if (id != 0) soundPool.play(id, settings.sfxVolume, settings.sfxVolume, 1, 0, 1.0f)
+        when (key) {
+            "fire" -> audioDirector.playWeaponShot(equippedWeapon, suppressed = false)
+            "reload" -> audioDirector.playWeaponReload(equippedWeapon)
+            "hit" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.HIT_MARKER)
+            "headshot" -> audioDirector.playHeadshotDink()
+            "kill" -> audioDirector.playKillConfirmWithStreak()
+            "scope" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.SCOPE_ADS)
+            "shield" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.FRIENDLY_FIRE_BLOCK)
+            "dry" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.DRY_FIRE)
+            "heal" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.HEAL_MEDKIT)
+            "revive" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.REVIVE_RECALL)
+            "boss" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.BOSS_WARNING)
+            "qr" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.EXPLOSION.let {
+                com.promyth74.armax.core.AudioEventType.UI_TAP
+            })
+            else -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.UI_TAP)
+        }
+    }
+
+    // Trigger heavy hit tinnitus & low-HP panic cue when player loses significant HP
+    LaunchedEffect(vitals.hp, vitals.isDbno) {
+        val drop = prevVitalsHp - vitals.hp
+        if (drop > 0) {
+            lastDamagedMs = SystemClock.uptimeMillis()
+            if (drop >= 20 || vitals.isDbno) {
+                audioDirector.playHeavyHitTinnitus()
+            }
+            if (vitals.isDbno) {
+                audioDirector.playElimSubDrop()
+            }
+        }
+        prevVitalsHp = vitals.hp
+    }
+
+    // Trigger eerie distant horror acoustic siren when BR safe zone advances/shrinks
+    LaunchedEffect(brZone.phase) {
+        if (mode == GameMode.BATTLE_ROYALE && brZone.phase > prevZonePhase) {
+            audioDirector.playZoneShrinkSiren()
+        }
+        prevZonePhase = brZone.phase
+    }
+
+    // Feed live combat telemetry into the horror-inspired vertical-layer emotional score engine
+    LaunchedEffect(matchEnded) {
+        if (!matchEnded) {
+            while (!matchEnded) {
+                val now = SystemClock.uptimeMillis()
+                val nearestRadarEnemy = radarBlips
+                    .filter { it.type == com.promyth74.armax.radar.RadarBlipType.ENEMY }
+                    .minOfOrNull { it.distanceMeters } ?: 999f
+                val nearestPoseDist = activeBounds?.estimatedDistanceMeters ?: 999f
+                val nearestEnemyDist = minOf(nearestRadarEnemy, nearestPoseDist)
+                val bossOrHorde = activeDrones.any { it.isBoss && !it.isDefeated } ||
+                    activeZombies.count { !it.isDefeated } >= 4
+
+                audioDirector.updateCombatTelemetry(
+                    com.promyth74.armax.core.CombatAudioTelemetry(
+                        inMatch = true,
+                        isLoading = false,
+                        nearestEnemyDistanceMeters = nearestEnemyDist,
+                        enemyInPoseFov = activeBounds != null,
+                        secondsSinceFired = (now - lastFiredMs) / 1000f,
+                        secondsSinceDamaged = (now - lastDamagedMs) / 1000f,
+                        isBossOrHordeActive = bossOrHorde,
+                        hp = vitals.hp,
+                        isDbno = vitals.isDbno,
+                        isFinalCircleClutch = mode == GameMode.BATTLE_ROYALE && brZone.phase >= 3,
+                    ),
+                )
+                delay(200L)
+            }
+        }
     }
 
     val finishMatch: (Boolean, Int) -> Unit = { victory, placement ->
@@ -529,6 +578,8 @@ fun ArCombatScreen(
                 triggerHighlightClip(if (mode == GameMode.BATTLE_ROYALE) "BR_VICTORY" else "BOSS_VICTORY")
             }
             matchEnded = true
+            audioDirector.playMatchOutcomeStinger(victory)
+            audioDirector.enterScreenState(com.promyth74.armax.core.EmotionalAudioState.STATE_LOBBY)
             val board = listOf(
                 LeaderboardEntry("local", settings.callsign, settings.myTeamColor, kills, deaths, assists, damageDealt, headshots, revives, isLocalPlayer = true),
                 LeaderboardEntry("bot_1", "VIPER_09", if (settings.myTeamColor == TeamColor.RED) TeamColor.BLUE else TeamColor.RED, (kills - 1).coerceAtLeast(1), 2, 1, 310, 1, 0),
@@ -756,9 +807,11 @@ fun ArCombatScreen(
 
         if (!isReloading && !vitals.isDbno && !vitals.isEliminated && !matchEnded) {
             if (ammoInMag <= 0) {
+                playSfx("dry")
                 if (settings.autoReloadEnabled) performReload()
             } else {
                 ammoInMag -= 1
+                lastFiredMs = now
                 // Tighten bloom dynamically when zoomed into ADS optics
                 val bloomStep = if (isAds) 0.24f else 0.55f
                 recoilBloom = (recoilBloom + bloomStep).coerceAtMost(if (isAds) 0.85f else 1.8f)
@@ -800,6 +853,7 @@ fun ArCombatScreen(
                         if (activeDrones.all { it.isDefeated }) {
                             currentWave += 1
                             activeDrones = DroneWaveEngine.spawnWave(currentWave)
+                            if (currentWave % 5 == 0) playSfx("boss")
                             activePingBanner = if (currentWave % 5 == 0) "WARNING: ARMORED BOSS DRONE — WAVE $currentWave!" else "DRONE WAVE $currentWave INCOMING!"
                         }
                     }

@@ -363,17 +363,31 @@ fun CustomAudioManagerPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "121 DEFAULT CLIPS AUTO-MAPPED · CUSTOM .MP3/.WAV/.OGG OVERRIDES",
+                text = "121 SFX + 10 HORROR/SCORE STEMS · CUSTOM .MP3/.WAV/.OGG OVERRIDES",
                 color = palette.textSecondary,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
             )
-            TacticalButton(text = "STOP BGM", filled = false, onClick = { previewEngine.stopBgm() })
+            TacticalButton(text = "AUTO SCORE", filled = false, onClick = { previewEngine.stopBgm() })
         }
 
         AudioEventType.entries.forEach { ev ->
             val entry = customAudio[ev.name]
-            val vol = entry?.volume ?: if (ev.isBgm) 0.40f else 0.85f
+            val vol = entry?.volume ?: if (ev.isBgm) 0.55f else 0.85f
+            val isStinger = ev in setOf(
+                AudioEventType.HEARTBEAT_SFX,
+                AudioEventType.VICTORY_STINGER,
+                AudioEventType.DEFEAT_STINGER,
+                AudioEventType.ZONE_SIREN,
+                AudioEventType.ELIM_SUBDROP,
+                AudioEventType.TINNITUS_STING,
+                AudioEventType.BOSS_WARNING,
+            )
+            val prefix = when {
+                ev.isBgm -> "STEM · "
+                isStinger -> "STINGER · "
+                else -> "SFX · "
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,8 +403,8 @@ fun CustomAudioManagerPanel(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = (if (ev.isBgm) "BGM · " else "SFX · ") + ev.label,
-                            color = if (ev.isBgm) palette.secondaryAccent else palette.textPrimary,
+                            text = prefix + ev.label,
+                            color = if (ev.isBgm || isStinger) palette.secondaryAccent else palette.textPrimary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                         )

@@ -45,6 +45,7 @@
         android:usesPermissionFlags="neverForLocation" />
 
     <application
+        android:name=".ArmaxApplication"
         android:allowBackup="false"
         android:extractNativeLibs="false"
         android:icon="@mipmap/ic_launcher"

@@ -75,6 +75,11 @@
 -keep class com.journeyapps.barcodescanner.** { *; }
 -dontwarn com.journeyapps.barcodescanner.**
 
+# ---- Media3 ExoPlayer & ProcessLifecycleOwner ----
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-keep class androidx.lifecycle.ProcessLifecycleOwner { *; }
+
 # ---- Optional Google Play / JVM Annotations Warnings ----
 -dontwarn java.lang.management.**
 -dontwarn javax.annotation.**

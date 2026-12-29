@@ -248,7 +248,10 @@ data class ArmaxSettings(
     val motionBlurEnabled: Boolean = false,
     val oppoF11ThermalSaverEnabled: Boolean = true,
     // Audio
-    val musicVolume: Float = 0.35f,
+    val masterVolume: Float = 1.0f,
+    val musicVolume: Float = 0.45f,
+    val emotionalScoreVolume: Float = 0.55f,
+    val horrorTensionVolume: Float = 0.78f,
     val sfxVolume: Float = 0.85f,
     val uiVolume: Float = 0.70f,
     val voiceCalloutsVolume: Float = 0.90f,

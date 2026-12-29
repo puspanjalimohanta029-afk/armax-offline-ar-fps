@@ -225,32 +225,11 @@ fun ArmaxLoadingScreen(
     var tipIndex by remember { mutableIntStateOf(0) }
     var statusText by remember { mutableStateOf("INITIALIZING OFFLINE ENGINE...") }
 
-    // Play custom loading BGM if uploaded, else fallback to bundled lobby chill loop
-    DisposableEffect(loadingConfig.customMusicPath, musicVolume) {
-        val player = MediaPlayer()
-        val started = runCatching {
-            val customPath = loadingConfig.customMusicPath
-            if (!customPath.isNullOrBlank() && File(customPath).isFile) {
-                player.setDataSource(customPath)
-            } else {
-                val afd = context.assets.openFd(ArmaxAudioCatalog.BGM_LOBBY)
-                player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                afd.close()
-            }
-            val vol = musicVolume.coerceIn(0f, 1f)
-            player.isLooping = true
-            player.setVolume(vol, vol)
-            player.prepare()
-            player.start()
-            true
-        }.getOrDefault(false)
-
-        onDispose {
-            runCatching {
-                if (started && player.isPlaying) player.stop()
-                player.release()
-            }
-        }
+    // Singleton Emotional Audio Director handles loading music seamlessly (zero dropout on Lobby handoff)
+    LaunchedEffect(Unit) {
+        com.promyth74.armax.core.ArmaxEmotionalAudioDirector
+            .getInstance(context)
+            .enterScreenState(com.promyth74.armax.core.EmotionalAudioState.STATE_LOADING)
     }
 
     LaunchedEffect(Unit) {

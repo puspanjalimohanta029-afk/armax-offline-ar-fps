@@ -133,12 +133,23 @@ enum class AudioEventType(
     val isBgm: Boolean,
     val defaultAssetPath: String,
 ) {
-    // Custom BGM (3)
-    LOBBY_BGM("Lobby Music", true, ArmaxAudioCatalog.BGM_LOBBY),
+    // Adaptive Emotional Score Stems (6)
+    LOBBY_BGM("Lobby Pulse BGM", true, ArmaxAudioCatalog.STEM_LOBBY_PULSE),
     LOADING_BGM("Loading Screen Music", true, ArmaxAudioCatalog.BGM_LOBBY),
-    COMBAT_BGM("Match Combat Music", true, ArmaxAudioCatalog.BGM_COMBAT_DNB),
+    STEALTH_DRONE("Stealth Sub-Bass Drone", true, ArmaxAudioCatalog.STEM_STEALTH_DRONE),
+    TENSION_RISER("Enemy Proximity Riser", true, ArmaxAudioCatalog.STEM_TENSION_RISER),
+    COMBAT_BGM("Combat Drive Track", true, ArmaxAudioCatalog.STEM_COMBAT_DRIVE),
+    PANIC_CLUTCH("Low-HP Clutch Atmosphere", true, ArmaxAudioCatalog.STEM_PANIC_CLUTCH),
 
-    // Per-Event SFX (15)
+    // Emotional Micro-Stingers & Horror Tension (6)
+    HEARTBEAT_SFX("Spatial Heartbeat (Lub-Dub)", false, ArmaxAudioCatalog.SFX_HEARTBEAT),
+    VICTORY_STINGER("Victory Fanfare Stinger", false, ArmaxAudioCatalog.STINGER_VICTORY),
+    DEFEAT_STINGER("Defeat Dark Drone", false, ArmaxAudioCatalog.STINGER_DEFEAT),
+    ZONE_SIREN("Safe Zone Shrinking Siren", false, ArmaxAudioCatalog.SFX_ZONE_SIREN),
+    ELIM_SUBDROP("Eliminated / Knocked Sub-Drop", false, ArmaxAudioCatalog.SFX_ELIM_SUBDROP),
+    TINNITUS_STING("Heavy Hit Tinnitus / Breath", false, ArmaxAudioCatalog.SFX_TINNITUS_BREATH),
+
+    // Per-Event Combat & UI SFX (16)
     WEAPON_SHOT("Default Shot SFX", false, "audio/default_sfx/weapons/ar_556_single.ogg"),
     RELOAD("Reload", false, "audio/default_sfx/mechanics/ar_reload.ogg"),
     DRY_FIRE("Dry-Fire Click", false, ArmaxAudioCatalog.DRY_FIRE),
@@ -153,6 +164,7 @@ enum class AudioEventType(
     EXPLOSION("RPG / Grenade Explosion", false, ArmaxAudioCatalog.EXPLOSION_NEAR),
     DRONE_HUM("Drone Laser / Hum", false, ArmaxAudioCatalog.DRONE_LASER_FIRE),
     ZOMBIE_GROWL("Zombie Growl", false, ArmaxAudioCatalog.ZOMBIE_GROWL),
+    BOSS_WARNING("Boss Drone Warning", false, ArmaxAudioCatalog.STINGER_BOSS_WARNING),
     UI_TAP("UI Button Tap", false, ArmaxAudioCatalog.UI_CLICK),
 }
 

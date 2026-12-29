@@ -116,6 +116,11 @@ fun ArmaxLobbyRoot(
     val challenges by economyRepo.challengesFlow.collectAsState(initial = DefaultEconomyCatalog.starterChallenges)
     val claimedPassKeys by economyRepo.claimedPassKeysFlow.collectAsState(initial = emptySet())
 
+    val audioDirector = remember { com.promyth74.armax.core.ArmaxEmotionalAudioDirector.getInstance(context) }
+    LaunchedEffect(settings) {
+        audioDirector.updateSettings(settings)
+    }
+
     val effectiveBackend = remember(settings.autoArCoreIfAvailable, renderBackend) {
         if (!settings.autoArCoreIfAvailable) RenderBackend.STANDARD_NON_AR
         else ArCapabilityDetector.selectBackend(context, true)
@@ -279,7 +284,10 @@ fun ArmaxLobbyRoot(
                                                     if (isSelected) palette.primaryAccent.copy(alpha = 0.14f)
                                                     else Color.Transparent,
                                                 )
-                                                .clickable { activeTab = tab }
+                                                .clickable {
+                                                    activeTab = tab
+                                                    audioDirector.playUiClick(tabSwitch = true)
+                                                }
                                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
