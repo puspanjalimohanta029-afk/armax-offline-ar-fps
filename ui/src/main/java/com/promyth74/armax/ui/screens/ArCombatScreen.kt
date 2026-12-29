@@ -309,6 +309,10 @@ fun ArCombatScreen(
     var hitMarkerTimerMs by remember { mutableLongStateOf(0L) }
     var friendlyFireShieldUntilMs by remember { mutableLongStateOf(0L) }
     var damageTick by remember { mutableLongStateOf(0L) }
+    var reloadStartMs by remember { mutableLongStateOf(0L) }
+    var fpsWeaponView by remember { mutableStateOf<com.promyth74.armax.render.ArmaxFpsWeaponView?>(null) }
+    var weaponAnimState by remember { mutableStateOf(com.promyth74.armax.render.FpsWeaponTransformState()) }
+    var ejectedParticles by remember { mutableStateOf<List<com.promyth74.armax.render.EjectedParticle>>(emptyList()) }
     val floatingDamages = remember { mutableStateListOf<FloatingDamage>() }
     val activeBeams = remember { mutableStateListOf<ActiveBeam>() }
     val damageArrows = remember { mutableStateListOf<DamageIndicator>() }
@@ -690,6 +694,7 @@ fun ArCombatScreen(
     val performReload: () -> Unit = {
         if (!isReloading && ammoInMag < equippedWeapon.magazineSize) {
             isReloading = true
+            reloadStartMs = SystemClock.uptimeMillis()
             playSfx("reload")
         }
     }
@@ -744,8 +749,11 @@ fun ArCombatScreen(
                 if (settings.autoReloadEnabled) performReload()
             } else {
                 ammoInMag -= 1
-                recoilBloom = (recoilBloom + 0.55f).coerceAtMost(1.8f)
+                // Tighten bloom dynamically when zoomed into ADS optics
+                val bloomStep = if (isAds) 0.24f else 0.55f
+                recoilBloom = (recoilBloom + bloomStep).coerceAtMost(if (isAds) 0.85f else 1.8f)
                 muzzleFlashAlpha = 1.0f
+                fpsWeaponView?.triggerFire()
                 playSfx("fire")
                 hapticsEngine.triggerWeaponPulse(
                     profile = weaponHapticProfile,
@@ -910,11 +918,12 @@ fun ArCombatScreen(
     val showHitMarker = damageTick < hitMarkerTimerMs
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        // 1. LIVE CAMERAX 720p PREVIEW with smooth digital crop blend when zooming beyond HW max
+        // 1. LIVE CAMERAX 720p PREVIEW (COMPATIBLE TextureView so Filament 3D weapon TextureView composites cleanly above it)
         if (hasCameraPermission) {
             AndroidView(
                 factory = { ctx ->
                     PreviewView(ctx).apply {
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                         scaleType = PreviewView.ScaleType.FILL_CENTER
                         cameraController.bind(
                             lifecycleOwner = lifecycleOwner,
@@ -980,12 +989,81 @@ fun ArCombatScreen(
             }
         }
 
-        // 2. CUSTOM CANVAS AR OVERLAY: Hitboxes, Scope Housing, Gyro Parallax Reticle, Beams, Muzzle Flash, Crosshair, Damage Arrows
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // 1.5 TRUE 3D FIRST-PERSON FILAMENT WEAPON OVERLAY (translucent TextureView, real .glb mesh, 60 FPS spring physics)
+        val isDeepOpticalScope = isAds && selectedScope.housing == ScopeHousingStyle.SNIPER_SCOPE
+        val deepScopeBlend = if (selectedScope.housing == ScopeHousingStyle.SNIPER_SCOPE) {
+            ((weaponAnimState.adsProgress - 0.45f) / 0.35f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val fpReloadProgress = if (isReloading) {
+            val dur = equippedWeapon.reloadMs.coerceIn(700L, 2600L).toFloat()
+            ((SystemClock.uptimeMillis() - reloadStartMs) / dur).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                fpsWeaponView?.release()
+                fpsWeaponView = null
+            }
+        }
+
+        if (!matchEnded) {
+            AndroidView(
+                factory = { ctx ->
+                    com.promyth74.armax.render.ArmaxFpsWeaponView(ctx, showcaseMode = false).also { view ->
+                        fpsWeaponView = view
+                        view.onTransformSample = { state, particles ->
+                            weaponAnimState = state
+                            if (particles.isNotEmpty() || ejectedParticles.isNotEmpty()) {
+                                ejectedParticles = particles.toList()
+                            }
+                        }
+                        view.setWeaponModel(
+                            modelAssetPath = equippedWeapon.modelAssetPath,
+                            category = equippedWeapon.category,
+                            skinPreset = pbrSkin,
+                        )
+                    }
+                },
+                update = { view ->
+                    view.setWeaponModel(
+                        modelAssetPath = equippedWeapon.modelAssetPath,
+                        category = equippedWeapon.category,
+                        skinPreset = pbrSkin,
+                    )
+                    view.isAds = isAds
+                    view.isReloading = isReloading
+                    view.reloadProgress = fpReloadProgress
+                    view.gyroParallaxX = sensorState.parallaxOffsetX
+                    view.gyroParallaxY = sensorState.parallaxOffsetY
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // Stay 100% visible in 1x/1.25x Holo ADS (Light Wars AR); cross-fade out into 2x-8x full-screen optical lens
+                        alpha = if (selectedScope.housing == ScopeHousingStyle.SNIPER_SCOPE) (1f - deepScopeBlend) else 1f
+                    },
+            )
+        }
+
+        // 2. CUSTOM CANVAS AR OVERLAY: Hitboxes, Tracer Beams, Muzzle Flash, Brass/Plasma Particles, Light Wars AR & BGMI Optics, Damage Arrows
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                },
+        ) {
             val w = size.width
             val h = size.height
             val cx = w / 2f
             val cy = h / 2f
+            val adsT = weaponAnimState.adsProgress
+            val barrelX = w * (0.76f + (0.50f - 0.76f) * adsT)
+            val barrelY = h * (0.74f + (0.56f - 0.74f) * adsT)
 
             // Subtle corner target brackets on detected Pose or Training Target
             activeBounds?.let { b ->
@@ -998,7 +1076,6 @@ fun ArCombatScreen(
                     center = Offset(hx, hy),
                     style = Stroke(width = 2.2f),
                 )
-                // Torso convex quad
                 if (b.torsoQuad.size == 4) {
                     val quadPath = Path().apply {
                         moveTo(b.torsoQuad[0].x * w, b.torsoQuad[0].y * h)
@@ -1011,7 +1088,6 @@ fun ArCombatScreen(
                         style = Stroke(width = 2f),
                     )
                 }
-                // Limb segments
                 b.limbSegments.forEach { (a, bb) ->
                     drawLine(
                         color = palette.diamondCyan.copy(alpha = 0.45f),
@@ -1022,107 +1098,196 @@ fun ArCombatScreen(
                 }
             }
 
-            // Active laser/tracer beams from weapon muzzle to center reticle
+            // Active laser/tracer streaks from the animated 3D barrel tip straight toward the center reticle
             activeBeams.forEach { beam ->
                 val age = ((damageTick - beam.createdMs) / 130f).coerceIn(0f, 1f)
                 val alpha = (1f - age).coerceIn(0f, 1f)
                 drawLine(
-                    color = beam.color.copy(alpha = alpha * 0.9f),
-                    start = Offset(w * 0.80f, h * 0.86f),
+                    color = beam.color.copy(alpha = alpha * 0.92f),
+                    start = Offset(barrelX, barrelY),
                     end = Offset(beam.endX * w, beam.endY * h),
-                    strokeWidth = (1f - age) * 7f + 2f,
+                    strokeWidth = (1f - age) * 7.5f + 2f,
                 )
                 drawLine(
                     color = Color.White.copy(alpha = alpha),
-                    start = Offset(w * 0.80f, h * 0.86f),
+                    start = Offset(barrelX, barrelY),
                     end = Offset(beam.endX * w, beam.endY * h),
-                    strokeWidth = 2f,
+                    strokeWidth = 2.2f,
                 )
             }
 
-            // Muzzle flash burst
-            if (muzzleFlashAlpha > 0.05f) {
+            // Dynamic muzzle flash burst synchronized with the 45ms Filament muzzle POINT light
+            val flashAlpha = maxOf(muzzleFlashAlpha, weaponAnimState.muzzleLightIntensity)
+            if (flashAlpha > 0.06f && deepScopeBlend < 0.7f) {
+                val isPlasma = equippedWeapon.category.equals("BLASTER", ignoreCase = true)
+                val flashCol = if (isPlasma) Color(pbrSkin.beamColorHex) else Color(0xFFFFA830)
                 drawCircle(
                     brush = Brush.radialGradient(
                         listOf(
-                            Color.White.copy(alpha = muzzleFlashAlpha),
-                            palette.secondaryAccent.copy(alpha = muzzleFlashAlpha * 0.7f),
+                            Color.White.copy(alpha = flashAlpha),
+                            flashCol.copy(alpha = flashAlpha * 0.78f),
                             Color.Transparent,
                         ),
-                        center = Offset(w * 0.80f, h * 0.86f),
-                        radius = 84f,
+                        center = Offset(barrelX, barrelY),
+                        radius = if (isAds) 62f else 92f,
                     ),
-                    center = Offset(w * 0.80f, h * 0.86f),
-                    radius = 84f,
+                    center = Offset(barrelX, barrelY),
+                    radius = if (isAds) 62f else 92f,
                 )
             }
 
-            // Light Wars AR + BGMI Holographic Scope & Vignette
-            val reticleX = cx + sensorState.parallaxOffsetX + swayX
-            val reticleY = cy + sensorState.parallaxOffsetY + swayY
-
-            if (isAds) {
-                when (selectedScope.housing) {
-                    ScopeHousingStyle.SNIPER_SCOPE -> {
-                        val scopeR = minOf(w, h) * 0.42f
-                        // Outer dark scope mask
-                        drawRect(color = Color.Black.copy(alpha = 0.86f))
+            // Ejecting brass shell casings / glowing plasma sparks flying right
+            ejectedParticles.forEach { p ->
+                val pAlpha = (1f - (p.life / p.maxLife)).coerceIn(0f, 1f)
+                val px = p.x * w
+                val py = p.y * h
+                rotate(degrees = p.rotationDeg, pivot = Offset(px, py)) {
+                    if (p.isPlasma) {
                         drawCircle(
-                            color = Color.Transparent,
-                            radius = scopeR,
-                            center = Offset(cx, cy),
-                            blendMode = BlendMode.Clear,
+                            color = Color(pbrSkin.beamColorHex).copy(alpha = pAlpha),
+                            radius = 5.5f,
+                            center = Offset(px, py),
                         )
-                        drawCircle(color = Color(0xFF2B313E), radius = scopeR, center = Offset(cx, cy), style = Stroke(8f))
-                        drawCircle(color = palette.primaryAccent.copy(alpha = 0.4f), radius = scopeR - 5f, center = Offset(cx, cy), style = Stroke(1.5f))
-
-                        // Mil-dot rangefinder crosshair shifted by gyro parallax + sniper sway
-                        drawLine(Color.Black.copy(alpha = 0.7f), Offset(cx - scopeR, reticleY), Offset(cx + scopeR, reticleY), 1.8f)
-                        drawLine(Color.Black.copy(alpha = 0.7f), Offset(reticleX, cy - scopeR), Offset(reticleX, cy + scopeR), 1.8f)
-                        for (tick in -5..5) {
-                            if (tick == 0) continue
-                            val offset = tick * 24f
-                            drawCircle(palette.crosshair, 2.5f, Offset(reticleX + offset, reticleY))
-                            drawCircle(palette.crosshair, 2.5f, Offset(reticleX, reticleY + offset))
-                        }
-                        drawCircle(palette.primaryAccent, 4.5f, Offset(reticleX, reticleY))
+                    } else {
+                        drawRect(
+                            color = Color(0xFFFFC955).copy(alpha = pAlpha),
+                            topLeft = Offset(px - 6f, py - 2.5f),
+                            size = Size(12f, 5f),
+                        )
                     }
-
-                    ScopeHousingStyle.RED_DOT_HOLO, ScopeHousingStyle.TACTICAL_MID -> {
-                        val ringR = if (selectedScope == ScopeZoomTier.HOLO_1_25X) 72f else 112f
-                        // Subtle holographic optic frame vignette
-                        drawCircle(
-                            color = palette.crosshair.copy(alpha = 0.25f),
-                            radius = ringR,
-                            center = Offset(cx, cy),
-                            style = Stroke(2.2f),
-                        )
-                        // Housing bezel corners
-                        drawCircle(
-                            color = Color.Black.copy(alpha = 0.35f),
-                            radius = ringR + 18f,
-                            center = Offset(cx, cy),
-                            style = Stroke(10f),
-                        )
-                        // Gyro-driven parallax glowing holographic reticle inside glass
-                        val holoColor = palette.crosshair
-                        drawCircle(holoColor.copy(alpha = 0.85f), radius = 14f, center = Offset(reticleX, reticleY), style = Stroke(2f))
-                        drawCircle(palette.primaryAccent, radius = 3.5f, center = Offset(reticleX, reticleY))
-                        drawLine(holoColor, Offset(reticleX - 24f, reticleY), Offset(reticleX - 10f, reticleY), 2f)
-                        drawLine(holoColor, Offset(reticleX + 10f, reticleY), Offset(reticleX + 24f, reticleY), 2f)
-                        drawLine(holoColor, Offset(reticleX, reticleY - 24f), Offset(reticleX, reticleY - 10f), 2f)
-                        drawLine(holoColor, Offset(reticleX, reticleY + 10f), Offset(reticleX, reticleY + 24f), 2f)
-                    }
-
-                    ScopeHousingStyle.IRON -> Unit
                 }
             }
 
-            // Dynamic hipfire / bloom crosshair
-            if (!isAds || selectedScope == ScopeZoomTier.IRON_1X) {
-                val gap = 10f + recoilBloom * 14f
+            // Light Wars AR + BGMI Dual-Style Scope Optics
+            val scopeKickY = weaponAnimState.scopeKickY
+            val reticleX = cx + sensorState.parallaxOffsetX + swayX
+            val reticleY = cy + sensorState.parallaxOffsetY + swayY + scopeKickY
+
+            if (adsT > 0.15f) {
+                when (selectedScope.housing) {
+                    ScopeHousingStyle.SNIPER_SCOPE -> {
+                        // 2x / 3x / 4x / 6x / 8x BGMI Optical Lens with smooth cross-fade + dark outer vignette + specular arc + vertical recoil kick
+                        val lensAlpha = deepScopeBlend.coerceIn(0f, 1f)
+                        if (lensAlpha > 0.02f) {
+                            val scopeR = minOf(w, h) * 0.44f
+                            // Dark outer peripheral vignette mask
+                            drawRect(color = Color.Black.copy(alpha = 0.90f * lensAlpha))
+                            drawCircle(
+                                color = Color.Transparent,
+                                radius = scopeR,
+                                center = Offset(cx, cy + scopeKickY * 0.4f),
+                                blendMode = BlendMode.Clear,
+                            )
+                            // Beveled metal lens rim + curved glass specular reflection arc
+                            drawCircle(
+                                color = Color(0xFF1F2633).copy(alpha = lensAlpha),
+                                radius = scopeR + 6f,
+                                center = Offset(cx, cy + scopeKickY * 0.4f),
+                                style = Stroke(14f),
+                            )
+                            drawCircle(
+                                color = palette.secondaryAccent.copy(alpha = 0.45f * lensAlpha),
+                                radius = scopeR - 3f,
+                                center = Offset(cx, cy + scopeKickY * 0.4f),
+                                style = Stroke(1.8f),
+                            )
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.16f * lensAlpha),
+                                startAngle = 205f,
+                                sweepAngle = 62f,
+                                useCenter = false,
+                                topLeft = Offset(cx - scopeR * 0.86f, cy + scopeKickY * 0.4f - scopeR * 0.86f),
+                                size = Size(scopeR * 1.72f, scopeR * 1.72f),
+                                style = Stroke(6f),
+                            )
+
+                            // Etched mil-dot rangefinder lines & elevation ticks shifted by gyro parallax + breathing sway + recoil kick
+                            drawLine(Color.Black.copy(alpha = 0.82f * lensAlpha), Offset(cx - scopeR, reticleY), Offset(cx + scopeR, reticleY), 1.8f)
+                            drawLine(Color.Black.copy(alpha = 0.82f * lensAlpha), Offset(reticleX, cy - scopeR), Offset(reticleX, cy + scopeR), 1.8f)
+                            for (tick in -5..5) {
+                                if (tick == 0) continue
+                                val offset = tick * 26f
+                                drawCircle(palette.crosshair.copy(alpha = lensAlpha), 2.5f, Offset(reticleX + offset, reticleY))
+                                drawLine(
+                                    palette.crosshair.copy(alpha = lensAlpha),
+                                    Offset(reticleX - (if (tick % 2 == 0) 9f else 5f), reticleY + offset),
+                                    Offset(reticleX + (if (tick % 2 == 0) 9f else 5f), reticleY + offset),
+                                    1.6f,
+                                )
+                            }
+                            drawCircle(palette.primaryAccent.copy(alpha = lensAlpha), 4.5f, Offset(reticleX, reticleY))
+                        }
+                    }
+
+                    ScopeHousingStyle.RED_DOT_HOLO, ScopeHousingStyle.TACTICAL_MID, ScopeHousingStyle.IRON -> {
+                        // Light Wars AR 1x / 1.25x Holo Optic: keeps 3D gun/housing visible + glowing gyro-parallax hologram + translucent glass + ammo arc
+                        val holoAlpha = adsT.coerceIn(0f, 1f)
+                        val lensR = if (selectedScope == ScopeZoomTier.IRON_1X) 68f else 98f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                listOf(
+                                    Color(0xFF00F5D4).copy(alpha = 0.08f * holoAlpha),
+                                    Color(0xFF0D2535).copy(alpha = 0.14f * holoAlpha),
+                                ),
+                                center = Offset(cx, cy),
+                                radius = lensR,
+                            ),
+                            center = Offset(cx, cy),
+                            radius = lensR,
+                        )
+                        drawCircle(
+                            color = Color(pbrSkin.beamColorHex).copy(alpha = 0.42f * holoAlpha),
+                            radius = lensR,
+                            center = Offset(cx, cy),
+                            style = Stroke(2.2f),
+                        )
+                        // Curved glowing ammo arc right beside the optic
+                        val ammoFrac = (ammoInMag.toFloat() / equippedWeapon.magazineSize.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        drawArc(
+                            color = Color.Black.copy(alpha = 0.35f * holoAlpha),
+                            startAngle = -50f,
+                            sweepAngle = 100f,
+                            useCenter = false,
+                            topLeft = Offset(cx - lensR - 14f, cy - lensR - 14f),
+                            size = Size((lensR + 14f) * 2f, (lensR + 14f) * 2f),
+                            style = Stroke(5f),
+                        )
+                        drawArc(
+                            color = (if (ammoFrac < 0.25f) palette.primaryAccent else Color(0xFF00F5D4)).copy(alpha = 0.88f * holoAlpha),
+                            startAngle = 50f - (100f * ammoFrac),
+                            sweepAngle = 100f * ammoFrac,
+                            useCenter = false,
+                            topLeft = Offset(cx - lensR - 14f, cy - lensR - 14f),
+                            size = Size((lensR + 14f) * 2f, (lensR + 14f) * 2f),
+                            style = Stroke(5f),
+                        )
+                        // Side range ticks
+                        for (t in listOf(-1, 1)) {
+                            drawLine(
+                                Color(pbrSkin.beamColorHex).copy(alpha = 0.5f * holoAlpha),
+                                Offset(cx + t * (lensR - 16f), cy),
+                                Offset(cx + t * (lensR - 4f), cy),
+                                1.8f,
+                            )
+                        }
+                        // Gyro-driven parallax floating hologram reticle
+                        val holoColor = if (selectedScope == ScopeZoomTier.IRON_1X) palette.crosshair else Color(0xFF00F5D4)
+                        drawCircle(holoColor.copy(alpha = 0.88f * holoAlpha), radius = 15f, center = Offset(reticleX, reticleY), style = Stroke(2.2f))
+                        drawCircle(palette.primaryAccent.copy(alpha = holoAlpha), radius = 3.8f, center = Offset(reticleX, reticleY))
+                        drawLine(holoColor.copy(alpha = holoAlpha), Offset(reticleX - 28f, reticleY), Offset(reticleX - 11f, reticleY), 2.2f)
+                        drawLine(holoColor.copy(alpha = holoAlpha), Offset(reticleX + 11f, reticleY), Offset(reticleX + 28f, reticleY), 2.2f)
+                        drawLine(holoColor.copy(alpha = holoAlpha), Offset(reticleX, reticleY - 28f), Offset(reticleX, reticleY - 11f), 2.2f)
+                        drawLine(holoColor.copy(alpha = holoAlpha), Offset(reticleX, reticleY + 11f), Offset(reticleX, reticleY + 28f), 2.2f)
+                    }
+                }
+            }
+
+            // Dynamic hipfire / fire-to-scope bloom crosshair (tightens smoothly into the optic)
+            if (adsT < 0.72f) {
+                val hipAlpha = ((1f - adsT / 0.72f) * palette.hudOpacity).coerceIn(0f, 1f)
+                val gap = (10f + recoilBloom * 14f) * (1f - adsT * 0.55f)
                 val arm = 12f
-                val col = palette.crosshair.copy(alpha = palette.hudOpacity)
+                val col = palette.crosshair.copy(alpha = hipAlpha)
                 drawLine(col, Offset(cx - gap - arm, cy), Offset(cx - gap, cy), 2.5f)
                 drawLine(col, Offset(cx + gap, cy), Offset(cx + gap + arm, cy), 2.5f)
                 drawLine(col, Offset(cx, cy - gap - arm), Offset(cx, cy - gap), 2.5f)
@@ -1159,55 +1324,23 @@ fun ArCombatScreen(
             }
         }
 
-        // 2.5 FIRST-PERSON ANIMATED KENNEY BLASTER RIG (idle sway, punchy recoil kick, reload tilt & PBR skin sheen)
-        val fpPreviewPath = equippedWeapon.previewAssetPath ?: com.promyth74.armax.render.KenneyAssetPaths.DEFAULT_HERO_BLASTER_PNG
-        val fpWeaponBitmap = remember(fpPreviewPath) {
-            com.promyth74.armax.ui.theme.CustomAssetsManager.loadAssetBitmap(context, fpPreviewPath)
-        }
-        val fpBreathTransition = rememberInfiniteTransition(label = "fp_weapon_sway")
-        val fpBreathPhase by fpBreathTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2.0).toFloat(),
-            animationSpec = infiniteRepeatable(tween(3100, easing = LinearEasing), RepeatMode.Restart),
-            label = "fp_breath",
-        )
-        val fpReloadTilt by animateFloatAsState(
-            targetValue = if (isReloading) -28f else 0f,
-            animationSpec = tween(220, easing = FastOutSlowInEasing),
-            label = "fp_reload_tilt",
-        )
-        val fpRecoilKick by animateFloatAsState(
-            targetValue = if (muzzleFlashAlpha > 0.25f) 1f else 0f,
-            animationSpec = tween(75, easing = FastOutSlowInEasing),
-            label = "fp_recoil_kick",
-        )
-
-        if (!isAds && !matchEnded && fpWeaponBitmap != null) {
-            androidx.compose.foundation.Image(
-                bitmap = fpWeaponBitmap.asImageBitmap(),
-                contentDescription = equippedWeapon.displayName,
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                colorFilter = if (pbrSkin.tintAlpha > 0f) {
-                    androidx.compose.ui.graphics.ColorFilter.tint(
-                        Color(pbrSkin.tintHex).copy(alpha = pbrSkin.tintAlpha),
-                        blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
-                    )
-                } else null,
+        // Optical Sniper Live Distance / Elevation Readout chip when zoomed into 2x-8x lens
+        if (isDeepOpticalScope && deepScopeBlend > 0.35f) {
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 90.dp, bottom = 0.dp)
-                    .width(230.dp)
-                    .height(145.dp)
-                    .graphicsLayer {
-                        val swayBobX = sin(fpBreathPhase) * 6f
-                        val swayBobY = cos(fpBreathPhase * 2f) * 4f
-                        translationX = swayBobX + fpRecoilKick * 18f
-                        translationY = swayBobY + fpRecoilKick * 12f + (if (isReloading) 26f else 0f)
-                        rotationZ = -8f + fpReloadTilt - fpRecoilKick * 9f
-                        scaleX = -1f // Aim toward center reticle
-                        alpha = 0.96f
-                    },
-            )
+                    .align(Alignment.Center)
+                    .offset(y = 112.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .border(1.dp, palette.secondaryAccent.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val distText = activeBounds?.let { "${"%.1f".format(it.estimatedDistanceMeters)}m" } ?: "—m"
+                Text(text = "${selectedScope.label} OPTIC", color = palette.secondaryAccent, fontSize = 8.sp, fontWeight = FontWeight.Black)
+                Text(text = "RNG $distText", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Text(text = "ELEV ${"%.0f".format(sensorState.parallaxOffsetY * -1f)}′", color = palette.tokenGreen, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            }
         }
 
         // 3. FLOATING 2.5D DAMAGE NUMBERS

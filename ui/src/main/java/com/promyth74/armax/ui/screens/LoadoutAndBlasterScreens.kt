@@ -461,10 +461,25 @@ fun BuildBlasterContent(
                 RarityBadge(rarity = activeSkin?.rarity ?: activeWeapon.rarity)
             }
 
+            val childAttachments = remember(opticId, muzzleId, gripId, laserId, magId) {
+                val wb = com.promyth74.armax.render.BlasterWorkbenchCatalog
+                listOfNotNull(
+                    wb.optics.firstOrNull { it.id == opticId },
+                    wb.muzzles.firstOrNull { it.id == muzzleId },
+                    wb.grips.firstOrNull { it.id == gripId },
+                    wb.lasers.firstOrNull { it.id == laserId },
+                    wb.magazines.firstOrNull { it.id == magId },
+                ).mapNotNull { part ->
+                    part.modelAssetPath?.let { path ->
+                        com.promyth74.armax.render.ChildAttachmentSpec(path, part.socket)
+                    }
+                }
+            }
             BlasterShowcaseStage(
                 weapon = activeWeapon.toWeaponModelAsset(),
                 skinTint = skinTint,
-                badgeText = "PBR SKIN · ${activeSkin?.name?.uppercase() ?: "BASE"}",
+                attachments = childAttachments,
+                badgeText = "3D GLB · ${activeSkin?.name?.uppercase() ?: "BASE"}",
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),

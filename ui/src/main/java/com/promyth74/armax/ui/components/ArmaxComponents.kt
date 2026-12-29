@@ -160,27 +160,24 @@ fun RarityBadge(rarity: SkinRarity, modifier: Modifier = Modifier) {
 }
 
 /**
- * Interactive rotatable 3D-perspective showcase of the player's equipped blaster/weapon.
- * Uses real Kenney Blaster Kit PNG silhouettes from app/src/main/assets/ with GPU rotationX/rotationY,
- * glowing holographic turntable ring, and touch-drag spin. Safe on non-ARCore devices (OPPO F11+).
+ * Full-bleed interactive 3D showcase of the player's equipped weapon/blaster using
+ * Google Filament + gltfio (ArmaxFpsWeaponView in showcaseMode = true).
+ * Zero 2D gun sprite fallbacks — EVERY weapon loads its actual .glb 3D mesh
+ * with touch-drag orbit, 3-point studio lighting, and real 3D child attachments.
  */
 @Composable
 fun BlasterShowcaseStage(
     weapon: WeaponModelAsset,
     skinTint: Color? = null,
     pbrSkin: com.promyth74.armax.render.KenneyPbrSkinPreset = com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
+    attachments: List<com.promyth74.armax.render.ChildAttachmentSpec> = emptyList(),
     badgeText: String = "DRAG TO ROTATE 3D",
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val palette = LocalArmaxPalette.current
-    val previewPath = weapon.previewAssetPath ?: com.promyth74.armax.render.KenneyAssetPaths.DEFAULT_HERO_BLASTER_PNG
-    val bitmap = remember(previewPath) {
-        CustomAssetsManager.loadAssetBitmap(context, previewPath)
-    }
-
-    var yawDeg by remember(weapon.id) { mutableFloatStateOf(-14f) }
-    var pitchDeg by remember(weapon.id) { mutableFloatStateOf(5f) }
+    var yawDeg by remember(weapon.id) { mutableFloatStateOf(-26f) }
+    var pitchDeg by remember(weapon.id) { mutableFloatStateOf(10f) }
+    var autoSpin by remember(weapon.id) { androidx.compose.runtime.mutableStateOf(true) }
 
     val pulseTransition = rememberInfiniteTransition(label = "showcase_pulse")
     val haloPhase by pulseTransition.animateFloat(
@@ -191,7 +188,6 @@ fun BlasterShowcaseStage(
     )
 
     val rarityTint = skinTint ?: Color(pbrSkin.rimHex)
-    val warmKey = Color(0xFFFFF4E0)
     val amberRim = Color(0xFFFFD426)
 
     Box(
@@ -199,183 +195,137 @@ fun BlasterShowcaseStage(
             .pointerInput(weapon.id) {
                 detectDragGestures { change, dragAmount ->
                     change.consume()
-                    yawDeg = (yawDeg + dragAmount.x * 0.45f).coerceIn(-68f, 68f)
-                    pitchDeg = (pitchDeg - dragAmount.y * 0.25f).coerceIn(-28f, 28f)
+                    autoSpin = false
+                    yawDeg = (yawDeg + dragAmount.x * 0.55f) % 360f
+                    pitchDeg = (pitchDeg - dragAmount.y * 0.30f).coerceIn(-35f, 38f)
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        // 3-Point Studio Lighting (Warm Key + Cyan/Amber Rim + Soft Ambient IBL) & Holographic Turntable
+        // Subtle 3-point studio rim halo behind the real 3D Filament TextureView
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
-            val cy = size.height * 0.50f
-            val r = minOf(size.width, size.height) * 0.42f
+            val cy = size.height * 0.52f
+            val r = minOf(size.width, size.height) * 0.44f
 
-            // 1. Warm-white directional KEY light wash (top-left)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(warmKey.copy(alpha = 0.16f + haloPhase * 0.04f), Color.Transparent),
-                    center = Offset(cx - r * 0.55f, cy - r * 0.45f),
-                    radius = r * 1.35f,
-                ),
-                center = Offset(cx - r * 0.55f, cy - r * 0.45f),
-                radius = r * 1.35f,
-            )
-
-            // 2. Cool Cyan / PBR Rim highlight (bottom-right)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        rarityTint.copy(alpha = 0.26f + pbrSkin.emissiveBoost * 0.16f),
-                        amberRim.copy(alpha = 0.06f),
+                        rarityTint.copy(alpha = 0.24f + pbrSkin.emissiveBoost * 0.14f),
+                        amberRim.copy(alpha = 0.05f),
                         Color.Transparent,
                     ),
-                    center = Offset(cx + r * 0.20f, cy + r * 0.10f),
-                    radius = r * 1.48f,
+                    center = Offset(cx, cy),
+                    radius = r * 1.45f,
                 ),
-                center = Offset(cx + r * 0.20f, cy + r * 0.10f),
-                radius = r * 1.48f,
+                center = Offset(cx, cy),
+                radius = r * 1.45f,
             )
 
-            // Curved neon halo arc
-            drawArc(
-                color = rarityTint.copy(alpha = 0.34f + haloPhase * 0.18f),
-                startAngle = 195f,
-                sweepAngle = 150f,
-                useCenter = false,
-                topLeft = Offset(cx - r * 0.96f, cy - r * 0.92f),
-                size = androidx.compose.ui.geometry.Size(r * 1.92f, r * 1.92f),
-                style = Stroke(width = 2.6f),
-            )
-
-            // Soft contact shadow under floating blaster
-            val baseY = size.height * 0.72f
+            val baseY = size.height * 0.78f
             drawOval(
-                color = Color.Black.copy(alpha = 0.52f),
-                topLeft = Offset(cx - r * 0.62f, baseY - r * 0.06f),
-                size = androidx.compose.ui.geometry.Size(r * 1.24f, r * 0.14f),
-            )
-
-            // Turntable ellipse
-            drawOval(
-                color = rarityTint.copy(alpha = 0.45f),
-                topLeft = Offset(cx - r * 0.95f, baseY - r * 0.16f),
-                size = androidx.compose.ui.geometry.Size(r * 1.9f, r * 0.32f),
+                color = rarityTint.copy(alpha = 0.42f + haloPhase * 0.15f),
+                topLeft = Offset(cx - r * 0.88f, baseY - r * 0.13f),
+                size = androidx.compose.ui.geometry.Size(r * 1.76f, r * 0.26f),
                 style = Stroke(width = 2f),
             )
             drawOval(
-                color = amberRim.copy(alpha = 0.38f),
-                topLeft = Offset(cx - r * 0.72f, baseY - r * 0.11f),
-                size = androidx.compose.ui.geometry.Size(r * 1.44f, r * 0.22f),
+                color = amberRim.copy(alpha = 0.32f),
+                topLeft = Offset(cx - r * 0.64f, baseY - r * 0.09f),
+                size = androidx.compose.ui.geometry.Size(r * 1.28f, r * 0.18f),
                 style = Stroke(width = 1.2f),
             )
-
-            // Rotating studio marker dot
-            val tickAngle = Math.toRadians(yawDeg.toDouble())
-            val tx = cx + (cos(tickAngle) * r * 0.95f).toFloat()
-            val ty = baseY + (sin(tickAngle) * r * 0.16f).toFloat()
-            drawCircle(color = amberRim, radius = 4.5f, center = Offset(tx, ty))
         }
 
-        // Top asset provenance pill proving real Kenney/Drive .glb asset is bound
+        // REAL 3D Filament + gltfio Weapon Mesh (TextureView, translucent, centered, unclipped)
+        var showcaseView by remember { androidx.compose.runtime.mutableStateOf<com.promyth74.armax.render.ArmaxFpsWeaponView?>(null) }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose {
+                showcaseView?.release()
+                showcaseView = null
+            }
+        }
+        val tintHexLong = skinTint?.let {
+            val a = (it.alpha * 255).toInt() and 0xFF
+            val r = (it.red * 255).toInt() and 0xFF
+            val g = (it.green * 255).toInt() and 0xFF
+            val b = (it.blue * 255).toInt() and 0xFF
+            ((a.toLong() shl 24) or (r.toLong() shl 16) or (g.toLong() shl 8) or b.toLong())
+        }
+        androidx.compose.ui.viewinterop.AndroidView(
+            factory = { ctx ->
+                com.promyth74.armax.render.ArmaxFpsWeaponView(ctx, showcaseMode = true).also { view ->
+                    showcaseView = view
+                    view.setWeaponModel(
+                        modelAssetPath = weapon.modelAssetPath,
+                        category = weapon.category,
+                        skinPreset = pbrSkin,
+                        skinTintOverride = tintHexLong,
+                        attachments = attachments,
+                    )
+                }
+            },
+            update = { view ->
+                view.setWeaponModel(
+                    modelAssetPath = weapon.modelAssetPath,
+                    category = weapon.category,
+                    skinPreset = pbrSkin,
+                    skinTintOverride = tintHexLong,
+                    attachments = attachments,
+                )
+                view.showcaseAutoSpin = autoSpin
+                if (!autoSpin) {
+                    view.showcaseYawDeg = yawDeg
+                    view.showcasePitchDeg = pitchDeg
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 18.dp, bottom = 18.dp),
+        )
+
+        // Minimal top edge provenance pill (never overlaps the centered 3D weapon)
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 2.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color.Black.copy(alpha = 0.68f))
-                .border(1.dp, rarityTint.copy(alpha = 0.55f), RoundedCornerShape(3.dp))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                .background(Color.Black.copy(alpha = 0.62f))
+                .border(1.dp, rarityTint.copy(alpha = 0.50f), RoundedCornerShape(3.dp))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "GLB: ${weapon.modelAssetPath.substringAfterLast('/')}",
+                text = "3D GLB: ${weapon.modelAssetPath.substringAfterLast('/')}",
                 color = rarityTint,
-                fontSize = 7.5.sp,
+                fontSize = 7.sp,
                 fontWeight = FontWeight.Black,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = "· ${pbrSkin.shortLabel}",
                 color = amberRim,
-                fontSize = 7.5.sp,
+                fontSize = 7.sp,
                 fontWeight = FontWeight.Black,
             )
         }
 
-        // Rotatable weapon silhouette or procedural tactical wireframe
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .height(145.dp)
-                .graphicsLayer {
-                    rotationY = yawDeg
-                    rotationX = pitchDeg
-                    cameraDistance = 12f * density
-                    translationY = -8f + haloPhase * 6f
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = weapon.displayName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                    colorFilter = if (skinTint != null && skinTint != Color(SkinRarity.STANDARD.tintHex)) {
-                        ColorFilter.tint(skinTint.copy(alpha = 0.22f), androidx.compose.ui.graphics.BlendMode.SrcAtop)
-                    } else null,
-                )
-            } else {
-                // Crisp tactical wireframe card for realistic GLB/OBJ models without side PNG preview
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth(0.85f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(palette.surfaceElevated.copy(alpha = 0.78f))
-                        .border(1.5.dp, rarityTint.copy(alpha = 0.75f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "${weapon.category} · 3D MESH READY",
-                        color = rarityTint,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.4.sp,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = weapon.displayName.uppercase(),
-                        color = palette.textPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = weapon.modelAssetPath.substringAfterLast('/'),
-                        color = palette.textSecondary,
-                        fontSize = 9.sp,
-                    )
-                }
-            }
-        }
-
-        // Top-right subtle rotation badge
+        // Minimal bottom drag hint
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 2.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(palette.surface.copy(alpha = 0.75f))
+                .background(palette.surface.copy(alpha = 0.72f))
                 .border(1.dp, palette.hairline, RoundedCornerShape(3.dp))
                 .padding(horizontal = 8.dp, vertical = 2.dp),
         ) {
             Text(
-                text = "$badgeText · ${yawDeg.toInt()}°",
+                text = if (autoSpin) badgeText else "$badgeText · ${yawDeg.toInt()}°",
                 color = palette.textSecondary,
-                fontSize = 8.sp,
+                fontSize = 7.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp,
             )

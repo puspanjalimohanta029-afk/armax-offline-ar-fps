@@ -28,5 +28,7 @@ android {
 dependencies {
     api(project(":core"))
     api(libs.google.ar.core)
+    api(libs.filament.android)
+    api(libs.filament.gltfio)
     testImplementation(libs.junit)
 }

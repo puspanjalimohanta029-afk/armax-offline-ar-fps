@@ -158,9 +158,9 @@ fun ArmaxLobbyRoot(
     var activePbrSkin by remember { mutableStateOf(com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL) }
     val weaponsCatalog = remember { com.promyth74.armax.core.WeaponsCatalogLoader.loadFromAssets(context) }
     val equippedWeapon = remember(wallet.equippedBlasterId, weaponsCatalog) {
-        ArmaxAssetCatalog.kenneyBlasters.firstOrNull { it.id == wallet.equippedBlasterId }
-            ?: weaponsCatalog.weapons.firstOrNull { it.id == wallet.equippedBlasterId }?.toWeaponModelAsset()
-            ?: ArmaxAssetCatalog.kenneyBlasters.firstOrNull { it.id == "kb_b" }
+        weaponsCatalog.weapons.firstOrNull { it.id == wallet.equippedBlasterId }?.toWeaponModelAsset()
+            ?: ArmaxAssetCatalog.kenneyBlasters.firstOrNull { it.id == wallet.equippedBlasterId }
+            ?: weaponsCatalog.weapons.firstOrNull { it.id == "kb_a" }?.toWeaponModelAsset()
             ?: ArmaxAssetCatalog.kenneyBlasters.first()
     }
 
