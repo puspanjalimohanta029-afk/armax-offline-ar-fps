@@ -124,14 +124,17 @@ jobs:
               guns_glbs = [i for i in infos if i.filename.startswith("assets/models/guns/") and i.filename.lower().endswith(".glb")]
               sfx = [i for i in infos if i.filename.startswith("assets/audio/default_sfx/") and i.filename.lower().endswith((".ogg", ".wav", ".mp3"))]
               mp_task = [i for i in infos if i.filename == "assets/models/pose_landmarker_lite.task"]
-              icons = [i for i in infos if "ic_launcher" in i.filename]
-              print(f"Kenney GLBs: {len(kenney_glbs)}, guns/ GLBs: {len(guns_glbs)}, SFX: {len(sfx)}, MP task: {len(mp_task)}, Icons: {len(icons)}")
+              res_pngs = [i for i in infos if i.filename.startswith("res/") and i.filename.lower().endswith(".png")]
+              print(f"Kenney GLBs: {len(kenney_glbs)}, guns/ GLBs: {len(guns_glbs)}, SFX: {len(sfx)}, MP task: {len(mp_task)}, res PNGs: {len(res_pngs)}")
               assert len(kenney_glbs) >= 19
               assert len(guns_glbs) >= 20
               assert len(sfx) >= 100
               assert len(mp_task) == 1
-              assert len(icons) > 0
+              assert len(res_pngs) >= 15
           PY
+          "$AAPT2" dump resources Armax-v1.0.1-release.apk > release_resources.txt
+          grep -qE "mipmap/ic_launcher([^_a-zA-Z0-9]|$)" release_resources.txt
+          grep -qE "mipmap/ic_launcher_round([^_a-zA-Z0-9]|$)" release_resources.txt
           ls -lh Armax-v1.0.1-release.apk Armax-v1.0.1-debug.apk
 
       - name: Upload Signed Release APK artifact

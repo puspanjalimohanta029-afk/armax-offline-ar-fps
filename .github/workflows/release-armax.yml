@@ -166,7 +166,8 @@ jobs:
               realistic_glbs = [i for i in infos if i.filename.startswith("assets/models/realistic_guns/") and i.filename.lower().endswith(".glb")]
               sfx = [i for i in infos if i.filename.startswith("assets/audio/default_sfx/") and i.filename.lower().endswith((".ogg", ".wav", ".mp3"))]
               mp_task = [i for i in infos if i.filename == "assets/models/pose_landmarker_lite.task"]
-              icons = [i for i in infos if "ic_launcher" in i.filename]
+              res_pngs = [i for i in infos if i.filename.startswith("res/") and i.filename.lower().endswith(".png")]
+              res_xmls = [i for i in infos if i.filename.startswith("res/") and i.filename.lower().endswith(".xml")]
               assets_all = [i for i in infos if i.filename.startswith("assets/")]
 
               buckets = {}
@@ -187,17 +188,25 @@ jobs:
               print(f"Realistic Guns GLBs (assets/models/realistic_guns/): {len(realistic_glbs)}")
               print(f"Audio SFX/BGM (assets/audio/default_sfx/): {len(sfx)}")
               print(f"MediaPipe task: {len(mp_task)} ({sum(i.file_size for i in mp_task)/1024/1024:.2f} MB)")
-              print(f"Launcher icon resources: {len(icons)}")
-              for i in sorted(icons, key=lambda x: x.filename):
-                  print(f"  {i.filename} ({i.file_size} bytes)")
+              print(f"Compiled res/ PNGs (icons/assets): {len(res_pngs)} ({sum(i.file_size for i in res_pngs)/1024:.1f} KB), XMLs: {len(res_xmls)}")
 
               assert len(kenney_glbs) >= 19, f"Expected >= 19 Kenney GLBs, got {len(kenney_glbs)}"
               assert len(guns_glbs) >= 20, f"Expected >= 20 guns/ GLBs, got {len(guns_glbs)}"
               assert len(sfx) >= 100, f"Expected >= 100 SFX files, got {len(sfx)}"
               assert len(mp_task) == 1, "Missing pose_landmarker_lite.task"
-              assert any("ic_launcher.png" in i.filename or "ic_launcher.xml" in i.filename for i in icons), "Missing ic_launcher icon!"
+              assert len(res_pngs) >= 15, f"Expected >= 15 compiled launcher icon PNGs (5 densities x 3), got {len(res_pngs)}"
               print("ALL HARD APK ASSET & ICON PROOF CHECKS PASSED!")
           PY
+
+          echo "=== 6. AAPT2 COMPILED LAUNCHER ICON MAP (ALL DENSITIES) ==="
+          "$AAPT2" dump resources "$RELEASE_APK_NAME" > release_resources.txt
+          grep -A 5 "mipmap/ic_launcher" release_resources.txt | sed -n '1,40p'
+          grep -qE "mipmap/ic_launcher([^_a-zA-Z0-9]|$)" release_resources.txt
+          grep -qE "mipmap/ic_launcher_round([^_a-zA-Z0-9]|$)" release_resources.txt
+          grep -qE "mipmap/ic_launcher_foreground([^_a-zA-Z0-9]|$)" release_resources.txt
+
+          echo "=== 7. DEBUG APK ICON CHECK (UNSHORTENED PATHS) ==="
+          unzip -l "$DEBUG_APK_NAME" | grep "ic_launcher" | sed -n '1,25p'
 
           sha256sum "$RELEASE_APK_NAME" "$DEBUG_APK_NAME" > SHA256SUMS.txt
           cat SHA256SUMS.txt
