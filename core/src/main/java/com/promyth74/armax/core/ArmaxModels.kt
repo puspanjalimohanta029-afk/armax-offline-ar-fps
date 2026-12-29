@@ -218,6 +218,13 @@ data class CustomLoadingConfig(
 )
 
 @Serializable
+enum class TeamColor(val label: String, val colorHex: Long) {
+    NONE("FREE-FOR-ALL", 0xFFFFD426),
+    RED("RED TEAM", 0xFFFF4655),
+    BLUE("BLUE TEAM", 0xFF4FC3F7),
+}
+
+@Serializable
 data class ArmaxSettings(
     val callsign: String = "OPERATOR_74",
     // Gameplay
@@ -226,6 +233,8 @@ data class ArmaxSettings(
     val directionalDamageArrows: Boolean = true,
     val autoReloadEnabled: Boolean = true,
     val safeRadiusMeters: Int = 35,
+    val myTeamColor: TeamColor = TeamColor.RED,
+    val friendlyFireBlockerEnabled: Boolean = true,
     // Graphics
     val graphicsPreset: GraphicsPreset = GraphicsPreset.BALANCED,
     val resolutionScale: Float = 0.85f,
@@ -234,6 +243,7 @@ data class ArmaxSettings(
     val sparksEnabled: Boolean = true,
     val postProcessEnabled: Boolean = true,
     val motionBlurEnabled: Boolean = false,
+    val oppoF11ThermalSaverEnabled: Boolean = true,
     // Audio
     val musicVolume: Float = 0.35f,
     val sfxVolume: Float = 0.85f,
@@ -245,10 +255,14 @@ data class ArmaxSettings(
     val touchSensitivity: Float = 1.0f,
     val autoFireEnabled: Boolean = false,
     val controlLayoutPreset: ControlLayoutPreset = ControlLayoutPreset.THREE_FINGER,
-    // Sensors
+    // Sensors & Calibration
     val autoArCoreIfAvailable: Boolean = true,
     val compassFusionEnabled: Boolean = true,
     val gpsBoundaryEnabled: Boolean = true,
+    val calibratedCompassOffsetDeg: Float = 0f,
+    val calibratedRedHueDeg: Float = 0f,
+    val calibratedBlueHueDeg: Float = 215f,
+    val teamHueToleranceDeg: Float = 30f,
     // Theme & Custom Assets
     val theme: ArmaxThemeConfig = ArmaxThemeConfig(),
     val loading: CustomLoadingConfig = CustomLoadingConfig(),

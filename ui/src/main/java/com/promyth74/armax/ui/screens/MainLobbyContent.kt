@@ -64,6 +64,7 @@ fun MainLobbyContent(
     challenges: List<DailyChallenge>,
     onClaimChallenge: (String) -> Unit,
     onOpenQrLan: () -> Unit,
+    onOpenCalibration: () -> Unit,
     onOpenBuildBlaster: () -> Unit,
     onStartDeploy: () -> Unit,
     renderBackend: RenderBackend,
@@ -215,28 +216,45 @@ fun MainLobbyContent(
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                     )
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(palette.surfaceElevated)
-                            .border(1.dp, palette.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
-                            .clickable(onClick = onOpenQrLan)
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCode2,
-                            contentDescription = "QR LAN",
-                            tint = palette.secondaryAccent,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = "QR / LAN",
-                            color = palette.secondaryAccent,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Black,
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(palette.surfaceElevated)
+                                .border(1.dp, palette.tokenGreen.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+                                .clickable(onClick = onOpenCalibration)
+                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "CAL 15s",
+                                color = palette.tokenGreen,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(palette.surfaceElevated)
+                                .border(1.dp, palette.secondaryAccent.copy(alpha = 0.6f), RoundedCornerShape(3.dp))
+                                .clickable(onClick = onOpenQrLan)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCode2,
+                                contentDescription = "QR LAN",
+                                tint = palette.secondaryAccent,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "QR / LAN",
+                                color = palette.secondaryAccent,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                        }
                     }
                 }
                 Row(

@@ -59,10 +59,12 @@ import com.promyth74.armax.render.RenderBackend
 import com.promyth74.armax.ui.components.CurrencyPill
 import com.promyth74.armax.ui.components.TacticalButton
 import com.promyth74.armax.ui.components.TopographicBackdrop
+import com.promyth74.armax.ui.screens.ArCombatScreen
 import com.promyth74.armax.ui.screens.ArmaxLoadingScreen
 import com.promyth74.armax.ui.screens.ArmaxPassContent
 import com.promyth74.armax.ui.screens.ArmaxSplashScreen
 import com.promyth74.armax.ui.screens.BuildBlasterContent
+import com.promyth74.armax.ui.screens.CalibrationWizardDialog
 import com.promyth74.armax.ui.screens.CreditsContent
 import com.promyth74.armax.ui.screens.LoadoutContent
 import com.promyth74.armax.ui.screens.MainLobbyContent
@@ -73,7 +75,7 @@ import com.promyth74.armax.ui.theme.LocalArmaxPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class AppStage { SPLASH, LOADING, LOBBY }
+private enum class AppStage { SPLASH, LOADING, LOBBY, COMBAT }
 
 private enum class TopNavTab(val label: String) {
     PLAY("PLAY"),
@@ -87,10 +89,10 @@ private enum class TopNavTab(val label: String) {
 
 /**
  * Complete strict-landscape Armax root host wiring:
- * - Animated Splash ("ARMAX — Created by promyth 74") -> Custom Loading Screen -> Main Lobby
+ * - Animated Splash ("ARMAX — Created by promyth 74") -> Custom Loading Screen -> Main Lobby -> Live 720p AR Combat
  * - DataStore Settings + Dynamic Color/Font Theme Engine (with SAF .ttf/.otf font import)
  * - Room DB Offline Economy (Coins, Diamonds, Tokens, 50-Tier Pass, Store, Supply Crates)
- * - Offline ZXing QR LAN Quick-Join modal
+ * - Offline ZXing QR LAN Quick-Join modal & 15s Sensor Calibration Wizard
  */
 @Composable
 fun ArmaxLobbyRoot(
@@ -124,6 +126,7 @@ fun ArmaxLobbyRoot(
     var squadMode by remember { mutableStateOf(SquadSizeMode.SQUAD) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var showQrDialog by remember { mutableStateOf(false) }
+    var showCalibrationDialog by remember { mutableStateOf(false) }
     var showDeployDialog by remember { mutableStateOf(false) }
     var lastCrateResult by remember { mutableStateOf<CrateOpenResult?>(null) }
 
@@ -169,6 +172,15 @@ fun ArmaxLobbyRoot(
                         loadingConfig = settings.loading,
                         musicVolume = settings.musicVolume,
                         onLoaded = { stage = AppStage.LOBBY },
+                    )
+                }
+
+                AppStage.COMBAT -> {
+                    ArCombatScreen(
+                        mode = selectedMode,
+                        equippedWeapon = equippedWeapon,
+                        settings = settings,
+                        onExitToLobby = { stage = AppStage.LOBBY },
                     )
                 }
 
@@ -268,6 +280,7 @@ fun ArmaxLobbyRoot(
                                         scope.launch { handleEconomyResult(economyRepo.claimChallenge(id)) }
                                     },
                                     onOpenQrLan = { showQrDialog = true },
+                                    onOpenCalibration = { showCalibrationDialog = true },
                                     onOpenBuildBlaster = { activeTab = TopNavTab.BUILD_BLASTER },
                                     onStartDeploy = { showDeployDialog = true },
                                     renderBackend = effectiveBackend,
@@ -333,6 +346,7 @@ fun ArmaxLobbyRoot(
                                             showToast("Settings reset to defaults.")
                                         }
                                     },
+                                    onOpenCalibration = { showCalibrationDialog = true },
                                     onNotify = showToast,
                                 )
 
@@ -442,16 +456,41 @@ fun ArmaxLobbyRoot(
                             TacticalButton(text = "BACK", filled = false, onClick = { showDeployDialog = false })
                             Spacer(modifier = Modifier.width(8.dp))
                             TacticalButton(
-                                text = "HOST LAN QR",
-                                accentColor = palette.secondaryAccent,
+                                text = "LAN QR",
+                                filled = false,
                                 onClick = {
                                     showDeployDialog = false
                                     showQrDialog = true
                                 },
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TacticalButton(
+                                text = "ENTER AR COMBAT",
+                                accentColor = palette.primaryAccent,
+                                contentColor = Color.White,
+                                onClick = {
+                                    showDeployDialog = false
+                                    stage = AppStage.COMBAT
+                                },
+                            )
                         }
                     }
                 }
+            }
+
+            // 15-Second Pre-Match Sensor Calibration Wizard
+            if (showCalibrationDialog) {
+                CalibrationWizardDialog(
+                    currentSettings = settings,
+                    onSaveCalibration = { calibrated ->
+                        scope.launch {
+                            settingsRepo.saveSettings(calibrated)
+                            showCalibrationDialog = false
+                            showToast("Calibration locked: ${calibrated.calibratedCompassOffsetDeg.toInt()}° · ${calibrated.myTeamColor.label}")
+                        }
+                    },
+                    onDismiss = { showCalibrationDialog = false },
+                )
             }
         }
     }

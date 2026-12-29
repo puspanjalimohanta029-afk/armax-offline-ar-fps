@@ -47,6 +47,7 @@ import com.promyth74.armax.core.ControlLayoutPreset
 import com.promyth74.armax.core.FpsLimit
 import com.promyth74.armax.core.GraphicsPreset
 import com.promyth74.armax.core.TacticalFontOption
+import com.promyth74.armax.core.TeamColor
 import com.promyth74.armax.render.RenderBackend
 import com.promyth74.armax.ui.components.SettingsSliderRow
 import com.promyth74.armax.ui.components.SettingsStepperRow
@@ -89,6 +90,7 @@ fun SettingsContent(
     renderBackend: RenderBackend,
     onSaveSettings: (ArmaxSettings) -> Unit,
     onResetSettings: () -> Unit,
+    onOpenCalibration: () -> Unit,
     onNotify: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -286,6 +288,11 @@ fun SettingsContent(
                         item { ToggleStepper("Weapon Sparks & Tracers", draft.sparksEnabled) { draft = draft.copy(sparksEnabled = it) } }
                         item { ToggleStepper("Post-Process Bloom", draft.postProcessEnabled) { draft = draft.copy(postProcessEnabled = it) } }
                         item { ToggleStepper("Motion Blur", draft.motionBlurEnabled) { draft = draft.copy(motionBlurEnabled = it) } }
+                        item {
+                            ToggleStepper("Thermal Saver (OPPO F11 · 15/30 FPS)", draft.oppoF11ThermalSaverEnabled) {
+                                draft = draft.copy(oppoF11ThermalSaverEnabled = it)
+                            }
+                        }
                     }
 
                     SettingsTab.AUDIO -> {
@@ -456,6 +463,40 @@ fun SettingsContent(
                         item {
                             ToggleStepper("GPS Safe-Zone Boundary", draft.gpsBoundaryEnabled) {
                                 draft = draft.copy(gpsBoundaryEnabled = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("Friendly-Fire HSV Blocker (TDM)", draft.friendlyFireBlockerEnabled) {
+                                draft = draft.copy(friendlyFireBlockerEnabled = it)
+                            }
+                        }
+                        item {
+                            val teams = TeamColor.entries
+                            val idx = teams.indexOf(draft.myTeamColor).coerceAtLeast(0)
+                            SettingsStepperRow(
+                                label = "Team Jersey Color",
+                                value = draft.myTeamColor.label,
+                                onPrevious = { draft = draft.copy(myTeamColor = teams[(idx - 1 + teams.size) % teams.size]) },
+                                onNext = { draft = draft.copy(myTeamColor = teams[(idx + 1) % teams.size]) },
+                            )
+                        }
+                        item {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Calibrated: ${draft.calibratedCompassOffsetDeg.toInt()}° · Red ${draft.calibratedRedHueDeg.toInt()}° · Blue ${draft.calibratedBlueHueDeg.toInt()}°",
+                                    color = palette.textSecondary,
+                                    fontSize = 9.sp,
+                                )
+                                TacticalButton(
+                                    text = "LAUNCH 15s CALIBRATION",
+                                    accentColor = palette.tokenGreen,
+                                    onClick = onOpenCalibration,
+                                )
                             }
                         }
                     }

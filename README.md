@@ -29,6 +29,7 @@
   - Core backbone: `app/src/main/assets/models/kenney_blasters/` (Kenney Blaster Kit, CC0)
   - Realistic packs: `app/src/main/assets/models/realistic_guns/` (`quaternius`, `ultimate_glb` [deduplicated], `flat_east`, `low_poly_pack`, `low_poly_assets`, `obj`)
 - **Categorized Audio Suite (121 clips, 3.71 MB across 6 folders):** `app/src/main/assets/audio/default_sfx/{weapons,mechanics,combat_feedback,tactical_items,pve_enemies,ui_and_bgm}/`
+- **Offline Vision Model:** `app/src/main/assets/models/pose_landmarker_lite.task` (5.6 MB MediaPipe Pose Landmarker Lite, float16, zero network downloads)
 - **Raw FBX Archives:** `raw_assets/` (not bundled inside the APK)
 
 ## Build & CI
