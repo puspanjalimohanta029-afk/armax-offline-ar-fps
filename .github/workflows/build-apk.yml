@@ -113,14 +113,19 @@ jobs:
           "$ZIPALIGN" -c -p 4 Armax-v1.0-release-signed.apk
 
           echo "=== VERIFY RELEASE BADGING ==="
-          "$AAPT2" dump badging Armax-v1.0-release-signed.apk | tee release_badging.txt | head -n 25
-          grep -q "sdkVersion:'30'" release_badging.txt
+          "$AAPT2" dump badging Armax-v1.0-release-signed.apk > release_badging.txt
+          head -n 20 release_badging.txt
+          grep -E "minSdkVersion:|targetSdkVersion:|launchable-activity:|uses-feature|native-code:" release_badging.txt || true
+          grep -qE "(minSdkVersion|sdkVersion):'30'" release_badging.txt
           grep -q "targetSdkVersion:'35'" release_badging.txt
           grep -q "launchable-activity:" release_badging.txt
 
           echo "=== VERIFY DEBUG SIGNATURE & BADGING ==="
-          "$APKSIGNER" verify --verbose --print-certs Armax-v1.0-debug-installable.apk | head -n 15
-          "$AAPT2" dump badging Armax-v1.0-debug-installable.apk | head -n 15
+          "$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 Armax-v1.0-debug-installable.apk > debug_sig.txt
+          head -n 15 debug_sig.txt
+          "$AAPT2" dump badging Armax-v1.0-debug-installable.apk > debug_badging.txt
+          head -n 15 debug_badging.txt
+          grep -E "minSdkVersion:|targetSdkVersion:|launchable-activity:" debug_badging.txt || true
 
           echo "=== ASSET COUNT AUDIT INSIDE RELEASE APK ==="
           echo "Kenney GLB count: $(unzip -l Armax-v1.0-release-signed.apk | grep -c 'assets/models/kenney_blasters/.*\.glb$')"
