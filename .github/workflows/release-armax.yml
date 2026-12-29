@@ -1,0 +1,188 @@
+name: Official Armax Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Release version tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Sign & Publish Armax Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.version_tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "VERSION_TAG=${TAG}" >> "$GITHUB_ENV"
+          echo "APK_NAME=Armax-${TAG}-release.apk" >> "$GITHUB_ENV"
+          echo "Publishing Armax release for tag: ${TAG}"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK (API 35)
+        run: |
+          SDKMANAGER=$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle with cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle Wrapper executable
+        run: chmod +x gradlew
+
+      - name: Prepare Release Signing Keystore
+        env:
+          ARMAX_KEYSTORE_BASE64: ${{ secrets.ARMAX_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.ARMAX_STORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ARMAX_KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.ARMAX_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="${RUNNER_TEMP}/armax-release.jks"
+          if [ -n "$ARMAX_KEYSTORE_BASE64" ]; then
+            echo "$ARMAX_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            STORE_PASS="$SECRET_STORE_PASSWORD"
+            ALIAS="$SECRET_KEY_ALIAS"
+            KEY_PASS="$SECRET_KEY_PASSWORD"
+            echo "Using permanent repository secret keystore (ARMAX_KEYSTORE_BASE64)."
+            {
+              echo "### Signing Status: Permanent Repository Keystore"
+              echo "Signed with \`ARMAX_KEYSTORE_BASE64\`. Future releases using this same secret will install cleanly over previous versions without losing saved coins, skins, or HUD profiles."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            STORE_PASS="armax$(date +%s)promyth74"
+            ALIAS="armax"
+            KEY_PASS="$STORE_PASS"
+            keytool -genkeypair \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE_PATH" \
+              -alias "$ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=promyth 74, O=Armax"
+            echo "::warning::ARMAX_KEYSTORE_BASE64 is not set — generated a temporary PKCS12 keystore for this release."
+            {
+              echo "### Signing Status: Temporary Generated Keystore"
+              echo "> **Action recommended for seamless future updates:**"
+              echo "> Android requires future APK updates to share the **exact same signing key** to keep players' saved Room DB coins, skins, pass tier, and HUD layouts."
+              echo ">"
+              echo "> Generate a permanent local keystore (never commit it to Git):"
+              echo "> \`keytool -genkeypair -storetype PKCS12 -keystore armax-release.jks -alias armax -keyalg RSA -keysize 2048 -validity 10000 -dname \"CN=promyth 74, O=Armax\"\`"
+              echo ">"
+              echo "> Encode it: \`base64 -w0 armax-release.jks\` and add these GitHub Repository Secrets:"
+              echo "> - \`ARMAX_KEYSTORE_BASE64\`"
+              echo "> - \`ARMAX_STORE_PASSWORD\`"
+              echo "> - \`ARMAX_KEY_ALIAS\`"
+              echo "> - \`ARMAX_KEY_PASSWORD\`"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "ARMAX_KEYSTORE_PATH=${KEYSTORE_PATH}"
+            echo "ARMAX_STORE_PASSWORD=${STORE_PASS}"
+            echo "ARMAX_KEY_ALIAS=${ALIAS}"
+            echo "ARMAX_KEY_PASSWORD=${KEY_PASS}"
+          } >> "$GITHUB_ENV"
+
+      - name: Run unit tests, lintRelease & assembleRelease
+        run: ./gradlew test lintRelease assembleRelease --stacktrace
+
+      - name: Rename, verify signature with apksigner & generate SHA256SUMS.txt
+        run: |
+          SRC_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$SRC_APK"
+          cp "$SRC_APK" "$APK_NAME"
+
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose --print-certs "$APK_NAME"
+
+          sha256sum "$APK_NAME" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh "$APK_NAME"
+
+      - name: Write release notes
+        run: |
+          cat <<'EOF' > RELEASE_NOTES.md
+          # Armax __TAG__ — Official Release (by promyth 74)
+
+          > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
+
+          Zero internet required. Zero cloud servers. Zero login walls. Strict **sensorLandscape** native Android AR FPS engineered for smooth play across **Android 11+ (OPPO F11, no ARCore)** through **Android 15 (iQOO Z10x, 16 KB page alignment)**.
+
+          ---
+
+          ## Key Features
+          - **Markerless MediaPipe Body Hit Detection:** Offline bundled `pose_landmarker_lite.task` with Headshot (`2.25x`), Torso (`1.0x`), Limbs (`0.75x`) hitboxes, `0.6s` laser-tag hit-stun frames, and adaptive **15/30 FPS OPPO F11 Thermal Saver**.
+          - **TDM Friendly-Fire Color Blocker:** HSV 5×5 torso sampling blocks teammate hits (`"FRIENDLY FIRE BLOCKED"`) + **15-Second Pre-Match Sensor Calibration Wizard**.
+          - **32+ Weapons & 3 Skins Each (96+ Variants):** ARs, SMGs, Snipers/DMRs, Shotguns, Pistols, RPG-7/M79 Launchers & **Kenney Blaster Kit** modular blasters with runtime PBR skin swaps (`Base Tactical`, `Cyber Phonk Neon`, `Promyth Gold/Mythic`).
+          - **Build Your Blaster Workbench:** 6 modular attachment & cosmetic slots (Optics, Muzzles, Grips, Tactical Lasers, Magazines, Cosmetics/Tag Cards).
+          - **BGMI-Style Holographic Scopes & Custom HUD Editor:** `1x`–`8x` hybrid hardware+crop zoom with gyro-driven parallax reticles, sniper sway + Hold Breath, plus a full drag-and-drop **HUD Layout Editor** (14 controls, Scale `50%–180%`, Opacity `20%–100%`, 3 profiles: `Thumb 2-Finger`, `Claw 4-Finger`, `Custom`).
+          - **Offline Hotspot LAN & QR Pairing:** Authoritative Host TCP Server (`Port 7474`) + UDP Stream (`Port 7475`, 15–20 Hz), instant CameraX QR pairing, Manual IP fallback, **Quick-Chat Radial Wheel**, and optional **UDP PTT Squad Voice Radio** (`Port 7476`).
+          - **Optional ARCore & Optional GPS Radar:** Runtime ARCore detection with **3DoF IMU Virtual World** fallback; offline native `LocationManager` compass + toggleable Mini UAV Sweep Radar (automatic `COMPASS ONLY` indoor fallback).
+          - **Complete Game Modes:** **Free-For-All (FFA)**, **Team Deathmatch (TDM)**, **Battle Royale (BR)** (shrinking safe zone `30m–300m` or indoor timer-only, loot & airdrops), **Solo/Co-op AR Drones** (orbiting drones & Armored Boss every 5 waves), **Zombie Survival** waves, and optional printable **Tactical QR Stations** (Medkit Crate, Ammo/Airdrop Box, Recall Tower).
+          - **BGMI / Free Fire Survival Loop:** Bandage (`3s`), Medkit (`6s`), Energy Drink boost regen (`4s`), Shield Cell (`3.5s`), DBNO knock (`30s` bleed-out), **5s Revive → 30 HP**, and **10s Recall Tower** channel.
+          - **Custom Content & Offline Economy:** Import **Meshy AI / CC0 `.glb`** 3D models with live Transform Calibrator, custom **BGM/SFX** (`.mp3/.wav/.ogg`), custom **`.ttf/.otf` fonts**, custom loading art/music/tips, optional **10s Auto-Highlight `.mp4` Clip Recorder**, **Armax Coins / Diamonds / Tokens**, **50-Tier Armax Elite Pass**, Store & transparent Supply Crates (100% offline Room DB + DataStore).
+
+          ---
+
+          ## Device Compatibility
+          - **Minimum:** Android 11 (`minSdk = 30`, e.g., **OPPO F11** — use `OPPO F11 Smooth` preset; ARCore NOT required; Auto-Highlight Recorder OFF by default for thermal safety).
+          - **Target:** Android 15 (`targetSdk = 35`, e.g., **iQOO Z10x** — use `iQOO Ultra` preset; 16 KB native page alignment & `NEARBY_WIFI_DEVICES` runtime support).
+          - **ABIs:** Universal `arm64-v8a` + `armeabi-v7a` signed APK (V1/V2/V3).
+          - **Orientation:** Strict `sensorLandscape` only.
+
+          ---
+
+          ## Quick Install & Offline Hotspot Play Guide
+          1. Download **`Armax-__TAG__-release.apk`** below and verify (optional) with `SHA256SUMS.txt`.
+          2. Open the APK on your Android 11–15 phone → allow **Install unknown apps** if prompted → tap **Install**.
+          3. Grant permissions (**Camera**, optional **Location**, optional **Microphone** for PTT, **Nearby Devices** on Android 13–15).
+          4. **To play LAN offline:** One phone turns ON **Wi-Fi Hotspot** (no mobile data needed) → **LAN QR → HOST MATCH → START HOST**. Friends connect to that hotspot and scan the Host QR (or type the Host IP).
+
+          ---
+
+          ## Credits & CC0 Attributions
+          - **Creator:** **Armax — Created by promyth 74**
+          - **3D Models:** Kenney Blaster Kit (CC0 1.0), Quaternius Ultimate Gun Pack (CC0), Ultimate Guns Pack GLB, Flat Guns East, Low Poly Weapons Pack.
+          - **Audio:** Snake's Authentic Gun Sounds, LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0).
+          - **Open-Source Tech:** Google MediaPipe Pose Landmarker Lite, Android CameraX, Google ARCore, Filament reference, ZXing, Jetpack Compose, Room & DataStore.
+          EOF
+          sed -i "s/__TAG__/${VERSION_TAG}/g" RELEASE_NOTES.md
+
+      - name: Publish Official GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.VERSION_TAG }}
+          name: Armax ${{ env.VERSION_TAG }} — Official Release (by promyth 74)
+          body_path: RELEASE_NOTES.md
+          draft: false
+          prerelease: false
+          files: |
+            ${{ env.APK_NAME }}
+            SHA256SUMS.txt

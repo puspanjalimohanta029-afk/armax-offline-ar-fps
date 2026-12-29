@@ -4,15 +4,19 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val releaseStoreFile: String? = System.getenv("RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
-val releaseStorePassword: String? = System.getenv("RELEASE_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
-val releaseKeyAlias: String? = System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
-val releaseKeyPassword: String? = System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-val hasReleaseSigning: Boolean = releaseStoreFile != null &&
-    file(releaseStoreFile).exists() &&
-    releaseStorePassword != null &&
-    releaseKeyAlias != null &&
-    releaseKeyPassword != null
+val armaxKeystorePath: String? = System.getenv("ARMAX_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
+val armaxStorePassword: String? = System.getenv("ARMAX_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("RELEASE_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val armaxKeyAlias: String? = System.getenv("ARMAX_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val armaxKeyPassword: String? = System.getenv("ARMAX_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val hasReleaseSigning: Boolean = armaxKeystorePath != null &&
+    file(armaxKeystorePath).exists() &&
+    armaxStorePassword != null &&
+    armaxKeyAlias != null &&
+    armaxKeyPassword != null
 
 android {
     namespace = "com.promyth74.armax"
@@ -25,6 +29,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
+        // Universal 64-bit + 32-bit compatibility (iQOO Z10x API 35 & OPPO F11 API 30)
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
@@ -33,10 +38,13 @@ android {
     signingConfigs {
         create("release") {
             if (hasReleaseSigning) {
-                storeFile = file(releaseStoreFile!!)
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
+                storeFile = file(armaxKeystorePath!!)
+                storePassword = armaxStorePassword
+                keyAlias = armaxKeyAlias
+                keyPassword = armaxKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -44,8 +52,8 @@ android {
     buildTypes {
         release {
             isDebuggable = false
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -57,6 +65,16 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+        }
+    }
+
+    applicationVariants.all {
+        if (buildType.name == "release") {
+            val verName = versionName
+            outputs.all {
+                (this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl)?.outputFileName =
+                    "Armax-v${verName}-release.apk"
+            }
         }
     }
 
@@ -96,7 +114,7 @@ android {
         noCompress += listOf("task", "tflite", "glb", "gltf", "wav", "ogg", "mp3")
     }
 
-    // Android 15: 16 KB memory page alignment for native .so libraries.
+    // Android 15 (iQOO Z10x): 16 KB memory page alignment for native .so libraries.
     packaging {
         jniLibs {
             useLegacyPackaging = false

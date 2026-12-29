@@ -2,6 +2,14 @@
 
 > **Armax — Made by promyth 74**
 
+[![Download Latest Official APK](https://img.shields.io/badge/Download%20Latest%20APK-Armax%20v1.0.0-ff4655?style=for-the-badge&logo=android)](https://github.com/puspanjalimohanta029-afk/armax-offline-ar-fps/releases/latest)
+[![Official Releases](https://img.shields.io/github/v/release/puspanjalimohanta029-afk/armax-offline-ar-fps?style=for-the-badge&color=2ce59b)](https://github.com/puspanjalimohanta029-afk/armax-offline-ar-fps/releases)
+
+**[Download Latest Official APK (`Armax-v1.0.0-release.apk`)](https://github.com/puspanjalimohanta029-afk/armax-offline-ar-fps/releases/latest)** — universal signed release APK for **Android 11+ (OPPO F11)** through **Android 15 (iQOO Z10x)**.
+
+> **Updating without losing saved Coins, Skins, or HUD Profiles:**
+> Install new releases signed with the **same repository keystore** (`ARMAX_KEYSTORE_BASE64`) directly over the existing app — **do not uninstall first**, so your local offline Room DB wallet, Armax Pass tier, owned weapons/skins, custom models/audio, and DataStore HUD layouts stay intact.
+
 100% offline native Android AR FPS LAN multiplayer game built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room**, **DataStore**, **CameraX**, **MediaPipe**, **ZXing**, and a **modular Gradle** architecture.
 
 ## Key Constraints & Device Compatibility
@@ -69,18 +77,20 @@
 
 ---
 
-## Build, Lint & Release Keystore Secrets
-Local Gradle verification command:
+## Build, Lint & Official Release Keystore Secrets
+Local verification command:
 ```bash
-./gradlew test lintDebug assembleDebug assembleRelease
+./gradlew test lintRelease assembleRelease
 ```
-To produce a **signed** `Armax-v1.0-promyth74.apk` via GitHub Actions `workflow_dispatch` (`build_release = true`, `sign_release = true`), add these repository secrets under **Settings → Secrets and variables → Actions**:
-- `KEYSTORE_BASE64` — Base64-encoded `.jks` / `.keystore` file (`base64 -w0 release.jks`).
-- `RELEASE_STORE_PASSWORD` — Keystore password.
-- `RELEASE_KEY_ALIAS` — Signing key alias.
-- `RELEASE_KEY_PASSWORD` — Signing key password.
+To publish an **Official Signed Release** (`Armax-v1.0.0-release.apk` + `SHA256SUMS.txt`), either push a version tag (`git tag -a v1.0.0 -m "..." && git push origin v1.0.0`) or trigger **Actions → Official Armax Release → Run workflow** on GitHub mobile/web.
 
-If secrets are not set, `build-apk.yml` automatically produces an unsigned `Armax-v1.0-promyth74.apk` on push (or a locally generated keystore if `sign_release = true` is dispatched manually).
+For **permanent signing** across updates (so players keep saved coins, skins & HUD layouts), add these secrets under **Settings → Secrets and variables → Actions**:
+- `ARMAX_KEYSTORE_BASE64` — Base64-encoded `.jks` / `.keystore` file (`base64 -w0 armax-release.jks`).
+- `ARMAX_STORE_PASSWORD` — Keystore password.
+- `ARMAX_KEY_ALIAS` — Signing key alias (e.g., `armax`).
+- `ARMAX_KEY_PASSWORD` — Signing key password.
+
+If `ARMAX_KEYSTORE_BASE64` is not yet configured, `.github/workflows/release-armax.yml` automatically generates a valid PKCS12 release keystore (`CN=promyth 74, O=Armax`) so the release APK is **always installable** and verified with `apksigner verify --verbose`.
 
 ---
 
