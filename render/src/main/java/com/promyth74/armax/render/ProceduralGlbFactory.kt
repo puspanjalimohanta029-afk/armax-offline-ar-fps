@@ -217,7 +217,20 @@ object ProceduralGlbFactory {
         ),
     )
 
-    /** Diegetic single glowing energy/ammo bar segment (3 placed above receiver in ArmaxFpsWeaponView). */
+    /** Hollow open-window 3D holographic reflex sight (rail base at y=0, empty center aperture at y=+0.055). */
+    fun buildHollowHoloSightGlb(): ByteBuffer = buildGlbFromBoxes(
+        listOf(
+            BoxPart(0.0f, 0.008f, 0.0f, 0.056f, 0.016f, 0.072f, 0.14f, 0.16f, 0.19f, 0.85f, 0.30f, name = "holo_base"),
+            BoxPart(-0.036f, 0.055f, 0.0f, 0.006f, 0.080f, 0.022f, 0.16f, 0.18f, 0.22f, 0.88f, 0.28f, name = "holo_left"),
+            BoxPart(0.036f, 0.055f, 0.0f, 0.006f, 0.080f, 0.022f, 0.16f, 0.18f, 0.22f, 0.88f, 0.28f, name = "holo_right"),
+            BoxPart(0.0f, 0.094f, 0.0f, 0.078f, 0.007f, 0.022f, 0.16f, 0.18f, 0.22f, 0.88f, 0.28f, name = "holo_top"),
+            BoxPart(-0.031f, 0.055f, 0.0f, 0.0025f, 0.068f, 0.006f, 0.0f, 0.96f, 0.83f, 0.1f, 0.15f, 0.0f, 0.92f, 0.80f, name = "holo_glow_l"),
+            BoxPart(0.031f, 0.055f, 0.0f, 0.0025f, 0.068f, 0.006f, 0.0f, 0.96f, 0.83f, 0.1f, 0.15f, 0.0f, 0.92f, 0.80f, name = "holo_glow_r"),
+            BoxPart(0.0f, 0.089f, 0.0f, 0.064f, 0.0025f, 0.006f, 0.0f, 0.96f, 0.83f, 0.1f, 0.15f, 0.0f, 0.92f, 0.80f, name = "holo_glow_t"),
+        ),
+    )
+
+    /** Diegetic single glowing energy/ammo bar segment (retained for compatibility/tests). */
     fun buildAmmoSegmentGlb(r: Float, g: Float, b: Float): ByteBuffer = buildGlbFromBoxes(
         listOf(
             BoxPart(0f, 0f, 0f, 0.018f, 0.010f, 0.032f, r, g, b, 0.1f, 0.2f, r * 0.95f, g * 0.95f, b * 0.95f, name = "ammo_seg"),

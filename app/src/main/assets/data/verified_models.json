@@ -1,8 +1,8 @@
 {
   "version": 1,
   "generator": "scripts/sanitize_models.py",
-  "totalModels": 110,
-  "totalBytes": 9532692,
+  "totalModels": 111,
+  "totalBytes": 9544980,
   "packs": {
     "ultimate_glb": 25,
     "flat_east": 10,
@@ -12,7 +12,8 @@
     "kenney_blasters": 19,
     "armax_enemies": 3,
     "armax_gadgets": 3,
-    "armax_props": 2
+    "armax_props": 2,
+    "armax_optics": 1
   },
   "models": [
     {
@@ -1113,6 +1114,16 @@
       "bytes": 15796,
       "triangles": 160,
       "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "holo_ring_frame",
+      "assetPath": "models/clean_glb/holo_ring_frame.glb",
+      "pack": "armax_optics",
+      "source": "procedural_sanitizer",
+      "bytes": 12288,
+      "triangles": 84,
+      "materials": 7,
       "verified": true
     }
   ]

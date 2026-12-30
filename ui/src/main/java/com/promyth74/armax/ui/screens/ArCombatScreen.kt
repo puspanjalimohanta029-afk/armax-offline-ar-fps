@@ -26,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -735,11 +736,11 @@ fun ArCombatScreen(
                 }
             }
 
-            // Advancing Zombie horde movement
+            // Advancing Zombie horde movement in WORLD SPACE (stops/attacks at 1.8m, never teleports with phone rotation!)
             if (mode == GameMode.ZOMBIE_WAVE && activeZombies.isNotEmpty()) {
                 activeZombies = activeZombies.map { z ->
                     if (z.isDefeated) z
-                    else z.copy(distanceMeters = (z.distanceMeters - z.speedMps).coerceAtLeast(2.0f))
+                    else z.copy(distanceMeters = (z.distanceMeters - z.speedMps).coerceAtLeast(1.8f))
                 }
             }
 
@@ -1214,47 +1215,72 @@ fun ArCombatScreen(
         }
 
         var engine3dError by remember { mutableStateOf<String?>(null) }
+        var projectedHudEntities by remember { mutableStateOf<List<com.promyth74.armax.render.ProjectedEntityHud>>(emptyList()) }
         val calibratedHeadingFor3d = ((sensorState.azimuthDeg - settings.calibratedCompassOffsetDeg) + 360f) % 360f
         val customZombieGlb = settings.customModels[com.promyth74.armax.core.CustomModelSlot.ZOMBIE.name]?.filePath
         val customDroneGlb = settings.customModels[com.promyth74.armax.core.CustomModelSlot.DRONE.name]?.filePath
 
-        val liveWorldObjects = remember(calibratedHeadingFor3d, mode, activeDrones, activeZombies, customZombieGlb, customDroneGlb) {
+        // Anchor EVERY enemy, drone, zombie, crate & tower in FIXED 3D WORLD SPACE around (0, 0, 0)!
+        // Turning the phone 90° right swings an enemy at 0° cleanly off the left edge of the screen.
+        val liveWorldObjects = remember(mode, activeDrones, activeZombies, customZombieGlb, customDroneGlb) {
             when (mode) {
                 GameMode.SOLO_DRONES -> activeDrones.mapIndexed { idx, d ->
-                    val sx = (0.28f + idx * 0.22f).coerceIn(0.18f, 0.82f)
+                    val rad = Math.toRadians(d.orbitAzimuthDeg.toDouble())
+                    val dist = d.distanceMeters.coerceIn(5.0f, 14.0f)
+                    val wx = (sin(rad) * dist).toFloat()
+                    val wz = (-cos(rad) * dist).toFloat()
+                    val wy = 0.25f + (idx % 3) * 0.55f + (if (d.isBoss) 0.35f else 0f)
                     com.promyth74.armax.render.RenderWorldObject(
                         id = d.id,
                         kind = com.promyth74.armax.render.WorldEntityKind.DRONE,
-                        screenX = sx,
-                        screenY = d.elevationNorm.coerceIn(0.22f, 0.48f),
-                        distanceMeters = d.distanceMeters,
+                        worldX = wx,
+                        worldY = wy,
+                        worldZ = wz,
+                        distanceMeters = dist,
+                        headHeightOffset = if (d.isBoss) 1.15f else 0.78f,
                         hpFraction = (d.hp.toFloat() / d.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f),
                         isDefeated = d.isDefeated,
+                        isBoss = d.isBoss,
                         customGlbPath = customDroneGlb,
                     )
                 }
-                GameMode.ZOMBIE_WAVE -> activeZombies.mapIndexed { idx, z ->
-                    val sx = (0.26f + idx * 0.24f).coerceIn(0.18f, 0.82f)
+                GameMode.ZOMBIE_WAVE -> activeZombies.map { z ->
+                    val rad = Math.toRadians(z.azimuthDeg.toDouble())
+                    val dist = z.distanceMeters.coerceIn(1.8f, 14.0f)
+                    val wx = (sin(rad) * dist).toFloat()
+                    val wz = (-cos(rad) * dist).toFloat()
                     com.promyth74.armax.render.RenderWorldObject(
                         id = z.id,
                         kind = com.promyth74.armax.render.WorldEntityKind.ZOMBIE,
-                        screenX = sx,
-                        screenY = 0.56f,
-                        distanceMeters = z.distanceMeters,
+                        worldX = wx,
+                        worldY = -1.2f,
+                        worldZ = wz,
+                        distanceMeters = dist,
+                        headHeightOffset = 1.25f,
                         hpFraction = (z.hp.toFloat() / z.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f),
                         isDefeated = z.isDefeated,
                         customGlbPath = customZombieGlb,
                     )
                 }
-                else -> com.promyth74.armax.render.ArCoreBridge.starterWorldEntities.mapNotNull { ent ->
-                    val proj = com.promyth74.armax.render.ArCoreBridge.projectEntityToViewport(ent, calibratedHeadingFor3d)
-                    if (!proj.visible) null
-                    else com.promyth74.armax.render.RenderWorldObject(
+                else -> com.promyth74.armax.render.ArCoreBridge.starterWorldEntities.map { ent ->
+                    val rad = Math.toRadians(ent.worldAzimuthDeg.toDouble())
+                    val dist = ent.distanceMeters.coerceIn(5.0f, 14.0f)
+                    val wx = (sin(rad) * dist).toFloat()
+                    val wz = (-cos(rad) * dist).toFloat()
+                    val wy = when (ent.kind) {
+                        com.promyth74.armax.render.WorldEntityKind.DRONE -> 0.85f
+                        com.promyth74.armax.render.WorldEntityKind.ZOMBIE -> -1.2f
+                        com.promyth74.armax.render.WorldEntityKind.SUPPLY_CRATE -> -1.1f
+                        com.promyth74.armax.render.WorldEntityKind.RECALL_TOWER -> -0.6f
+                    }
+                    com.promyth74.armax.render.RenderWorldObject(
                         id = ent.id,
                         kind = ent.kind,
-                        screenX = proj.screenX,
-                        screenY = proj.screenY,
-                        distanceMeters = ent.distanceMeters,
+                        worldX = wx,
+                        worldY = wy,
+                        worldZ = wz,
+                        distanceMeters = dist,
+                        headHeightOffset = if (ent.kind == com.promyth74.armax.render.WorldEntityKind.RECALL_TOWER) 1.5f else 1.05f,
                         hpFraction = 1f,
                         customGlbPath = when (ent.kind) {
                             com.promyth74.armax.render.WorldEntityKind.ZOMBIE -> customZombieGlb
@@ -1296,6 +1322,9 @@ fun ArCombatScreen(
                                 ejectedParticles = particles.toList()
                             }
                         }
+                        view.onWorldProjections = { list ->
+                            projectedHudEntities = list
+                        }
                         view.setWeaponModel(
                             modelAssetPath = equippedWeapon.modelAssetPath,
                             category = equippedWeapon.category,
@@ -1312,20 +1341,21 @@ fun ArCombatScreen(
                         attachments = attachments,
                     )
                     view.isAds = isAds
+                    view.hideWeaponInDeepScope = selectedScope.housing == ScopeHousingStyle.SNIPER_SCOPE
+                    view.showHoloFrameInAds = selectedScope.housing != ScopeHousingStyle.SNIPER_SCOPE
                     view.isReloading = isReloading
                     view.reloadProgress = fpReloadProgress
                     view.gyroParallaxX = sensorState.parallaxOffsetX
                     view.gyroParallaxY = sensorState.parallaxOffsetY
                     view.ammoFraction = (ammoInMag.toFloat() / equippedWeapon.magazineSize.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    view.setWorldObjects(if (isAds) emptyList() else liveWorldObjects)
+                    // Always keep 3D world enemies visible during ADS and 2x-8x sniper scopes!
+                    view.setWorldObjects(liveWorldObjects)
                 },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         translationX = screenShakeX * 1.4f
                         translationY = screenShakeY * 1.4f
-                        // Stay 100% visible in 1x/1.25x Holo ADS (Light Wars AR); cross-fade out into 2x-8x full-screen optical lens
-                        alpha = if (selectedScope.housing == ScopeHousingStyle.SNIPER_SCOPE) (1f - deepScopeBlend) else 1f
                     },
             )
         }
@@ -1833,47 +1863,80 @@ fun ArCombatScreen(
             }
         }
 
-        // 4.5 FLOATING OVERHEAD HP BARS above real 3D Filament Drones, Zombies, Supply Crates & Recall Towers
+        // 4.5 WORLD-PROJECTED OVERHEAD HP BARS + 360° ORBITING BEHIND / LEFT / RIGHT THREAT ARROWS
         val calibratedHeading = calibratedHeadingFor3d
-        if (!isAds) {
-            liveWorldObjects.filter { !it.isDefeated }.forEach { obj ->
-                val tint = Color(obj.kind.colorHex)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset(
-                            x = ((obj.screenX * 620f) - 22f).coerceAtLeast(24f).dp,
-                            y = ((obj.screenY * 320f) - 52f).coerceAtLeast(48f).dp,
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "${obj.distanceMeters.toInt()}m",
-                        color = BgmiColors.TextPrimary,
-                        fontFamily = ArmaxFonts.HudChakra,
-                        fontSize = 7.sp,
-                        fontWeight = FontWeight.Bold,
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val vwDp = maxWidth
+            val vhDp = maxHeight
+            projectedHudEntities.forEach { ent ->
+                val tint = Color(ent.kind.colorHex)
+                if (ent.visible) {
+                    val barX = (vwDp * ent.screenX.coerceIn(0.05f, 0.95f)) - 22.dp
+                    val barY = (vhDp * ent.screenY.coerceIn(0.10f, 0.88f)) - 26.dp
+                    Column(
                         modifier = Modifier
-                            .clip(ChamferedTacticalShape(2.dp))
-                            .background(BgmiColors.Obsidian.copy(alpha = 0.62f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
-                    if (obj.kind == com.promyth74.armax.render.WorldEntityKind.DRONE || obj.kind == com.promyth74.armax.render.WorldEntityKind.ZOMBIE) {
-                        Box(
+                            .align(Alignment.TopStart)
+                            .offset(x = barX, y = barY),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = if (ent.isBoss) "BOSS · ${ent.distanceMeters.toInt()}m" else "${ent.distanceMeters.toInt()}m",
+                            color = if (ent.isBoss) BgmiColors.GoldHighlight else BgmiColors.TextPrimary,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .width(44.dp)
-                                .height(4.dp)
-                                .background(Color.Black.copy(alpha = 0.68f))
-                                .border(0.6.dp, Color.White.copy(alpha = 0.35f)),
-                        ) {
+                                .clip(ChamferedTacticalShape(2.dp))
+                                .background(BgmiColors.Obsidian.copy(alpha = 0.68f))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                        if (ent.kind == com.promyth74.armax.render.WorldEntityKind.DRONE || ent.kind == com.promyth74.armax.render.WorldEntityKind.ZOMBIE) {
                             Box(
                                 modifier = Modifier
-                                    .width(44.dp * obj.hpFraction.coerceIn(0f, 1f))
+                                    .width(44.dp)
                                     .height(4.dp)
-                                    .background(if (obj.hpFraction < 0.35f) Color(0xFFE53935) else tint),
-                            )
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.38f)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(44.dp * ent.hpFraction.coerceIn(0f, 1f))
+                                        .height(4.dp)
+                                        .background(if (ent.hpFraction < 0.35f) Color(0xFFE53935) else tint),
+                                )
+                            }
                         }
+                    }
+                } else if (ent.kind == com.promyth74.armax.render.WorldEntityKind.DRONE || ent.kind == com.promyth74.armax.render.WorldEntityKind.ZOMBIE) {
+                    // 360° off-screen threat arrow bubble pointing back toward anchored enemy
+                    val az = ent.relativeAzimuthDeg
+                    val rad = Math.toRadians(az.toDouble())
+                    val ringX = (0.5f + (sin(rad) * 0.42f).toFloat()).coerceIn(0.08f, 0.92f)
+                    val ringY = (0.5f - (cos(rad) * 0.34f).toFloat()).coerceIn(0.18f, 0.80f)
+                    val badgeLabel = when {
+                        ent.isBehind || kotlin.math.abs(az) >= 120f -> "BEHIND"
+                        az < 0f -> "◀ ${ent.distanceMeters.toInt()}m"
+                        else -> "${ent.distanceMeters.toInt()}m ▶"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = (vwDp * ringX) - 24.dp, y = (vhDp * ringY) - 10.dp)
+                            .clip(ChamferedTacticalShape(3.dp))
+                            .background(Color(0xD94A0008))
+                            .border(1.dp, if (ent.isBoss) BgmiColors.GoldHighlight else Color(0xFFFF5252), ChamferedTacticalShape(3.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = badgeLabel,
+                            color = Color.White,
+                            fontFamily = ArmaxFonts.HudChakra,
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.Black,
+                        )
                     }
                 }
             }

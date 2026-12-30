@@ -132,8 +132,8 @@ data class FpsWeaponTransformState(
         const val HIP_Y = -0.18f
         const val HIP_Z = -0.45f
         const val ADS_X = 0.0f
-        const val ADS_Y = -0.06f
-        const val ADS_Z = -0.28f
+        const val ADS_Y = -0.14f
+        const val ADS_Z = -0.34f
     }
 }
 
@@ -252,6 +252,7 @@ class WeaponSpringAnimator {
         reloadProgress: Float,
         gyroParallaxX: Float,
         gyroParallaxY: Float,
+        adsTargetY: Float = FpsWeaponTransformState.ADS_Y,
     ): FpsWeaponTransformState {
         val dt = dtSec.coerceIn(0.001f, 0.05f)
         breathTime += dt
@@ -360,7 +361,7 @@ class WeaponSpringAnimator {
         }
 
         val x = lerp(FpsWeaponTransformState.HIP_X, FpsWeaponTransformState.ADS_X, adsProgress) + breathX + swayX
-        val y = lerp(FpsWeaponTransformState.HIP_Y, FpsWeaponTransformState.ADS_Y, adsProgress) + breathY + swayY + equipDropY + reloadDropY
+        val y = lerp(FpsWeaponTransformState.HIP_Y, adsTargetY, adsProgress) + breathY + swayY + equipDropY + reloadDropY
         val z = lerp(FpsWeaponTransformState.HIP_Z, FpsWeaponTransformState.ADS_Z, adsProgress) + recoilZ
         val pitch = recoilPitch + equipPitch + boltPitch + reloadPitch
         val roll = recoilRoll + swayRoll + boltRoll + reloadRoll

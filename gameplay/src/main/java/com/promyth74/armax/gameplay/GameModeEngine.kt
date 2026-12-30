@@ -197,7 +197,7 @@ object DroneWaveEngine {
                 maxHp = 70 + safeWave * 14,
                 orbitAzimuthDeg = (idx - 1) * (360f / count),
                 elevationNorm = 0.28f + (idx % 3) * 0.06f,
-                distanceMeters = 11f + (idx % 3) * 4f,
+                distanceMeters = 6.5f + (idx % 3) * 2.8f,
             )
         }
     }
@@ -244,15 +244,17 @@ object ZombieWaveEngine {
         return (1..count).map { idx ->
             val brute = safeWave >= 3 && idx == count
             val maxHp = if (brute) 240 + safeWave * 30 else 85 + safeWave * 16
+            // Distribute around full 360° ring with idx=1 straight ahead at 0°!
+            val az = ((idx - 1) * (360f / count)) % 360f
             PveZombieEntity(
                 id = "z_w${safeWave}_$idx",
                 wave = safeWave,
                 name = if (brute) "ARMORED BRUTE" else "INFECTED RUNNER",
                 hp = maxHp,
                 maxHp = maxHp,
-                azimuthDeg = ((idx - 1) * 32f - 64f + 360f) % 360f,
-                distanceMeters = 22f + (idx % 4) * 3.5f,
-                speedMps = if (brute) 1.0f else (1.4f + safeWave * 0.08f).coerceAtMost(2.8f),
+                azimuthDeg = az,
+                distanceMeters = 5.5f + (idx % 4) * 2.5f,
+                speedMps = if (brute) 0.45f else (0.55f + safeWave * 0.06f).coerceAtMost(1.35f),
                 isBrute = brute,
             )
         }

@@ -586,6 +586,23 @@ def generate_enemy_and_gadget_models() -> List[Tuple[str, str, int, int]]:
     out = OUT_DIR / "recall_tower.glb"
     results.append(("recall_tower.glb", "armax_props", write_strict_glb(out, tower), len(tower)))
 
+    # 6. Hollow Open-Window Holographic Reflex Sight (rail base at y=0, EMPTY center aperture at y=+0.055!)
+    holo_frame = [
+        # Low rail clamp base (sits flush ON TOP of weapon maxY)
+        build_box_primitive("holo_base", 0.0, 0.008, 0.0, 0.056, 0.016, 0.072, [0.14, 0.16, 0.19], 0.85, 0.30),
+        # Thin outer metallic bezel pillars (wide 0.068m clear horizontal window!)
+        build_box_primitive("holo_left", -0.036, 0.055, 0.0, 0.006, 0.080, 0.022, [0.16, 0.18, 0.22], 0.88, 0.28),
+        build_box_primitive("holo_right", 0.036, 0.055, 0.0, 0.006, 0.080, 0.022, [0.16, 0.18, 0.22], 0.88, 0.28),
+        # Thin top metallic arch bar (clear vertical window y = 0.018..0.092)
+        build_box_primitive("holo_top", 0.0, 0.094, 0.0, 0.078, 0.007, 0.022, [0.16, 0.18, 0.22], 0.88, 0.28),
+        # Subtle glowing cyan inner micro-bezel accents (center 100% hollow & transparent!)
+        build_box_primitive("holo_glow_l", -0.031, 0.055, 0.0, 0.0025, 0.068, 0.006, [0.0, 0.96, 0.83], 0.1, 0.15, [0.0, 0.92, 0.80]),
+        build_box_primitive("holo_glow_r", 0.031, 0.055, 0.0, 0.0025, 0.068, 0.006, [0.0, 0.96, 0.83], 0.1, 0.15, [0.0, 0.92, 0.80]),
+        build_box_primitive("holo_glow_t", 0.0, 0.089, 0.0, 0.064, 0.0025, 0.006, [0.0, 0.96, 0.83], 0.1, 0.15, [0.0, 0.92, 0.80]),
+    ]
+    out = OUT_DIR / "holo_ring_frame.glb"
+    results.append(("holo_ring_frame.glb", "armax_optics", write_strict_glb(out, holo_frame), len(holo_frame)))
+
     return results
 
 
