@@ -196,7 +196,7 @@ jobs:
               print(f"MediaPipe task: {len(mp_task)} ({sum(i.file_size for i in mp_task)/1024/1024:.2f} MB)")
               print(f"Compiled res/ PNGs (icons/assets): {len(res_pngs)} ({sum(i.file_size for i in res_pngs)/1024:.1f} KB), XMLs: {len(res_xmls)}")
 
-              assert len(clean_glbs) >= 110, f"Expected >= 110 clean_glb files, got {len(clean_glbs)}"
+              assert len(clean_glbs) >= 111, f"Expected >= 111 clean_glb files, got {len(clean_glbs)}"
               assert len(kenney_glbs) >= 19, f"Expected >= 19 Kenney GLBs, got {len(kenney_glbs)}"
               assert len(guns_glbs) >= 20, f"Expected >= 20 guns/ GLBs, got {len(guns_glbs)}"
               assert len(sfx) >= 100, f"Expected >= 100 SFX files, got {len(sfx)}"
@@ -232,7 +232,7 @@ jobs:
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Critical 3D Engine Repair & Multi-Pack Model Overhaul (__TAG__):** Sanitizes **110 verified glTF 2.0 binary `.glb` models** across all 6 weapon packs plus stylized 3D enemies, grenades, and props; fixes Filament alpha transparency (`discard = true`) and adds a pure OpenGL ES 3.0 translucent fallback renderer (zero opaque yellow boxes, zero blocking red error banners); unlocks **10 Lv 1 starter guns** defaulting to **M416** with **`TRY IT IN AR`** for all 32+ weapons; and adds **500ms CameraX room lighting estimation**.
+          **Critical Spatial AR & Unobstructed ADS Scope Fix (__TAG__):** Adds a **true 3DoF world-space AR camera (`TYPE_GAME_ROTATION_VECTOR`)** so zombies, drones, crates, and recall towers stay anchored in one physical spot around your room (turning `90°` swings enemies cleanly off-screen into **360° `BEHIND` / `◀` / `▶` threat arrow bubbles**), removes all floating detached ADS boxes, mounts a **hollow open-window 3D holographic reflex sight (`holo_ring_frame.glb`)** cleanly on top of every weapon's measured `maxY`, and keeps 3D enemies visible right through both 1.25x Holo ADS and 2x–8x optical sniper scopes.
 
           ---
 
@@ -244,17 +244,15 @@ jobs:
           ---
 
           ## What's New in __TAG__
-          - **110 Sanitized Multi-Pack glTF 2.0 `.glb` Models (`scripts/sanitize_models.py`):** Strict uncompressed glTF 2.0 binaries (`assets/models/clean_glb/`, `9.09 MB`), zero `KHR_materials_unlit`/Draco/meshopt extensions, zero external URIs, `uint16` indices, unit normals, normalized `1.0`-unit centered pivots, barrel oriented forward along `-Z` / top rail `+Y`, balanced non-black PBR materials, and verified `verified_models.json` manifest:
-            - **Ultimate GLB (`25`)**, **Kenney Blaster Kit (`19`)**, **Quaternius OBJ→GLB (`18`)**, **Low Poly Weapons Pack (`17`)**, **low_poly_guns_obj (`13`)**, **Flat Guns East (`10`)**, **3D Enemies (`drone`, `boss_drone`, `zombie`)**, **3D Grenades (`frag`, `flash`, `emp`)**, **3D Props (`supply_crate`, `recall_tower`)**.
-          - **Kills the Opaque Yellow/Olive Rectangle & Red Error Banners:** Removes the glowing yellow fallback cube from `ArmaxFpsWeaponView`, enforces Filament `sample-transparent-view` (`isOpaque = false`, `View.BlendMode.TRANSLUCENT`, `isPostProcessingEnabled = true`, `skybox = null`, `clear = true`, `discard = true`, `clearColor = (0,0,0,0)`), and adds pure-Kotlin **`Gles3GlbFallbackView`** (`EGL_ALPHA_SIZE = 8`, `glClearColor(0,0,0,0)`) so every GPU renders real 3D meshes transparently over CameraX `PreviewView(COMPATIBLE)`.
-          - **M416 Default + 10 Unlocked Starter Guns + `TRY IT IN AR`:** Starter loadout now defaults to **`M416`** with **`M416`, `AKM`, `MP5`, `UMP45`, `AWM`, `Desert Eagle`, `S12K`, `RPG-7`, `Pulse Blaster A`, and `Blaster N (Nova)`** unlocked at Lv 1 (auto-migrating existing Room installs). All remaining 22+ weapons can be previewed and tested live anytime via **`TRY IT IN AR`**.
-          - **Real-Room Environmental Lighting Estimation:** Samples CameraX YUV luminance & chroma every `500ms` to dynamically tune Filament's key `DirectionalLight` intensity (`45_000f..135_000f`) and warm/cool RGB tint to match real rooms, outdoor sunlight, or dim hallways.
-          - **Includes All Prior Armax Upgrades:** BGMI Tactical Gold UI/UX & sticky immersive fullscreen, 6 bundled Google Fonts, singleton `ArmaxEmotionalAudioDirector` with 10 offline horror-inspired score stems, Combat "Juice & Kick" polish, tactile 3D gloved hands, diegetic 3-segment ammo bar, live Build Your Blaster 3D attachments, and Light Wars AR / BGMI multi-zoom scopes.
+          - **True 3DoF World-Space AR Camera (`SpatialArCameraTracker`):** Uses `Sensor.TYPE_GAME_ROTATION_VECTOR` (`SENSOR_DELAY_GAME`, zero magnetometer drift, fallback to `TYPE_ROTATION_VECTOR`), remapped for landscape `ROTATION_90`/`270` with quaternion slerp smoothing (`alpha = 0.25f`) and optional ARCore 6DoF pose override support (`setArCorePoseOverride`).
+          - **Room-Anchored 3D Enemies & 360° `BEHIND` Threat Arrows:** Spawns Drones (`y = +0.25f..+1.35f`, `5m..14m`) and Zombies (`y = -1.2f`, stopping at `1.8m`, first target straight ahead at `0°`) at fixed 3D world positions around the player, with pixel-accurate world-projected HP bars above each enemy's head and orbiting `BEHIND` / `◀` / `▶` edge badges whenever an enemy rotates out of FOV.
+          - **Unobstructed ADS Sights (`holo_ring_frame.glb`):** Removes the 3 floating detached boxes above the weapon receiver, hides procedural hands during ADS (`adsProgress > 0.25f`), seats the hollow open-window 3D reflex sight flush on top of each weapon's measured `maxY`, aligns ADS eye-line straight through the empty center aperture at `z = -0.34f` (`near = 0.03f`), and cleanly hides only the 3D gun/hands/holo frame once `adsProgress >= 0.65f` for `2x–8x` scopes while keeping 3D enemies visible through the lens.
+          - **Includes All Prior Armax Upgrades:** **111** sanitized `.glb` models across all 6 weapon packs + 3D enemies/grenades/props/optics, Filament `discard = true` transparency + pure OpenGL ES 3.0 translucent fallback, M416 default + 10 Lv 1 unlocked guns + `TRY IT IN AR`, 500ms CameraX room lighting estimation, BGMI Tactical Gold UI/UX & fullscreen, 6 bundled Google Fonts, and singleton `ArmaxEmotionalAudioDirector` with 10 offline horror-inspired score stems.
 
           ---
 
           ## Verified Bundled Contents
-          - **110** sanitized verified `.glb` models (`assets/models/clean_glb/`, `9.09 MB`)
+          - **111** sanitized verified `.glb` models (`assets/models/clean_glb/`, `9.10 MB` incl. `holo_ring_frame.glb`)
           - **32 / 32** weapons verified against `verified_models.json`
           - **121** curated SFX/BGM clips (`assets/audio/default_sfx/`)
           - **10** offline horror/tactical score stems & stingers (`assets/audio/score_stems/`)

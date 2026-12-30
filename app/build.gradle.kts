@@ -26,8 +26,8 @@ android {
         applicationId = "com.promyth74.armax"
         minSdk = 30
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.1.2"
+        versionCode = 6
+        versionName = "1.1.3"
 
         // Universal 64-bit + 32-bit compatibility (iQOO Z10x API 35 & OPPO F11 API 30)
         ndk {
