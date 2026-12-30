@@ -161,6 +161,7 @@ jobs:
           apk = sys.argv[1]
           with zipfile.ZipFile(apk) as z:
               infos = z.infolist()
+              clean_glbs = [i for i in infos if i.filename.startswith("assets/models/clean_glb/") and i.filename.lower().endswith(".glb")]
               kenney_glbs = [i for i in infos if i.filename.startswith("assets/models/kenney_blasters/") and i.filename.lower().endswith(".glb")]
               guns_glbs = [i for i in infos if i.filename.startswith("assets/models/guns/") and i.filename.lower().endswith(".glb")]
               realistic_glbs = [i for i in infos if i.filename.startswith("assets/models/realistic_guns/") and i.filename.lower().endswith(".glb")]
@@ -185,6 +186,7 @@ jobs:
               for k in sorted(buckets):
                   cnt, sz = buckets[k]
                   print(f"  {k}: {cnt} files ({sz/1024/1024:.2f} MB)")
+              print(f"Sanitized clean_glb (assets/models/clean_glb/): {len(clean_glbs)}")
               print(f"Kenney GLBs (assets/models/kenney_blasters/): {len(kenney_glbs)}")
               print(f"Guns GLBs (assets/models/guns/): {len(guns_glbs)}")
               print(f"Realistic Guns GLBs (assets/models/realistic_guns/): {len(realistic_glbs)}")
@@ -194,6 +196,7 @@ jobs:
               print(f"MediaPipe task: {len(mp_task)} ({sum(i.file_size for i in mp_task)/1024/1024:.2f} MB)")
               print(f"Compiled res/ PNGs (icons/assets): {len(res_pngs)} ({sum(i.file_size for i in res_pngs)/1024:.1f} KB), XMLs: {len(res_xmls)}")
 
+              assert len(clean_glbs) >= 110, f"Expected >= 110 clean_glb files, got {len(clean_glbs)}"
               assert len(kenney_glbs) >= 19, f"Expected >= 19 Kenney GLBs, got {len(kenney_glbs)}"
               assert len(guns_glbs) >= 20, f"Expected >= 20 guns/ GLBs, got {len(guns_glbs)}"
               assert len(sfx) >= 100, f"Expected >= 100 SFX files, got {len(sfx)}"
@@ -201,7 +204,7 @@ jobs:
               assert len(fonts) >= 6, f"Expected >= 6 bundled TTF fonts, got {len(fonts)}"
               assert len(mp_task) == 1, "Missing pose_landmarker_lite.task"
               assert len(res_pngs) >= 15, f"Expected >= 15 compiled launcher icon PNGs (5 densities x 3), got {len(res_pngs)}"
-              print("ALL HARD APK ASSET, FONT, SCORE STEM & ICON PROOF CHECKS PASSED!")
+              print("ALL HARD APK ASSET, CLEAN GLB, FONT, SCORE STEM & ICON PROOF CHECKS PASSED!")
           PY
 
           echo "=== 6. AAPT2 COMPILED LAUNCHER ICON & FONT MAP ==="
@@ -229,7 +232,7 @@ jobs:
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Major __TAG__ Upgrade: True 3D Filament Weapons + BGMI Tactical Gold UI + Horror-Inspired Emotional Audio Director + Combat "Juice & Kick" Polish** — verified with **V1 + V2 + V3 APK signatures**, `zipalign -c -p 4`, `aapt2 dump badging`, bundled asset/font/score-stem proof gates, and **16 KB page alignment** for **Android 11+ (OPPO F11, no ARCore)** through **Android 15 (iQOO Z10x)**.
+          **Critical 3D Engine Repair & Multi-Pack Model Overhaul (__TAG__):** Sanitizes **110 verified glTF 2.0 binary `.glb` models** across all 6 weapon packs plus stylized 3D enemies, grenades, and props; fixes Filament alpha transparency (`discard = true`) and adds a pure OpenGL ES 3.0 translucent fallback renderer (zero opaque yellow boxes, zero blocking red error banners); unlocks **10 Lv 1 starter guns** defaulting to **M416** with **`TRY IT IN AR`** for all 32+ weapons; and adds **500ms CameraX room lighting estimation**.
 
           ---
 
@@ -241,19 +244,18 @@ jobs:
           ---
 
           ## What's New in __TAG__
-          - **Critical 3D Engine Fix (Zero Silent Failures):** Added runtime recursive `AssetModelIndex` + build-time `printModelAssetManifest` Gradle task (**89** verified `.glb` files logged), loud `Log.e("Armax3D", ...)` + visible on-screen `3D ERROR:` banner only on real failure, explicit `Engine.Backend.OPENGL` for reliable alpha translucency over CameraX `PreviewView(COMPATIBLE)`, valid **3-band SH `IndirectLight` (27 floats, `30_000f`)**, strong **3-point studio lighting (`110k` warm key / `50k` cyan rim / `32k` amber rim)**, `ByteOrder.nativeOrder()` direct buffers, auto-created `asset.root` transforms, self-healing viewport sync in `doFrame()`, and `ON_PAUSE`/`ON_RESUME` lifecycle management.
-          - **Tactical Gloved Hands, Diegetic Ammo Bar & Real 3D AR Enemies:** Pure-Kotlin `ProceduralGlbFactory` adds stylized **3D tactical gloved hands & forearm sleeves** gripping the first-person weapon, a **glowing 3-segment diegetic energy/ammo bar** on top of the receiver (cyan → amber → flashing crimson), and **real animated 3D Drones, 3D Zombies, 3D Supply Crates & 3D Recall Towers** (auto-loading custom SAF-imported `.glb` models when set), replacing flat purple text rectangles with sleek overhead HP bars + distance pills.
-          - **Larger 3D Showcase Stage:** Wider open Lobby & Workbench framing (`targetLength = 1.56f`, `showcaseDistance = 1.72f`) with live 3D attachments and verified entity count badge (`· 4E`).
-          - **True 3D First-Person Filament Weapon Renderer (Zero 2D Sprites):** Every weapon (32+ guns + 19 Kenney Blaster Kit `.glb` meshes) renders in translucent first-person Filament PBR with 45ms dynamic muzzle flash light, 60 FPS spring recoil/reload/equip physics, brass/plasma shell ejection, and **live Build Your Blaster 3D `.glb` attachments** in combat!
-          - **Combat "Juice & Kick" Polish:** Weapon-class directional micro screen shake, tapered golden-orange ballistic tracers vs. neon Kenney plasma beams, radial impact spark bursts, expanding white body X-marker (`15ms` haptic tick), crimson/gold double-ring headshot X-marker + double-pulse haptic + `Teko-Bold` `"HEADSHOT!"` pop, brief `120ms` elimination edge flash, angled top-center Kill Banner with skull icon & Light Wars AR Tag Card, and sharp directional blood/plasma damage arcs.
-          - **BGMI Tactical Gold UI/UX & Fullscreen Overhaul:** Sticky immersive fullscreen (`SHORT_EDGES` cutout safe), bundled offline Google Fonts (`Teko`, `Chakra Petch`, `Oxanium`, `Rajdhani`), open 3D Hangar Lobby, frosted circular vector combat controls, radial-ammo Fire button, segmented Vitals Bar, compact expandable Scope Switcher pill, fading Top Compass Ribbon, and clean debug-overlay toggle in Settings.
-          - **Singleton `ArmaxEmotionalAudioDirector` & Horror-Inspired Adaptive Score:** Fixes BGM dropouts permanently (`ProcessLifecycleOwner` + zero audio-focus hijacking + 3 synchronized Media3 `ExoPlayer` vertical stems + 16-stream `SoundPool`), 6 dynamic emotional states, `-4 dB` smart sidechain ducking, escalating multi-kill pitch, eerie zone siren, defeat/victory stingers, **10 offline score stems**, **heartbeat-synced low-HP crimson vignette**, and full SAF custom override support in Settings → Audio.
+          - **110 Sanitized Multi-Pack glTF 2.0 `.glb` Models (`scripts/sanitize_models.py`):** Strict uncompressed glTF 2.0 binaries (`assets/models/clean_glb/`, `9.09 MB`), zero `KHR_materials_unlit`/Draco/meshopt extensions, zero external URIs, `uint16` indices, unit normals, normalized `1.0`-unit centered pivots, barrel oriented forward along `-Z` / top rail `+Y`, balanced non-black PBR materials, and verified `verified_models.json` manifest:
+            - **Ultimate GLB (`25`)**, **Kenney Blaster Kit (`19`)**, **Quaternius OBJ→GLB (`18`)**, **Low Poly Weapons Pack (`17`)**, **low_poly_guns_obj (`13`)**, **Flat Guns East (`10`)**, **3D Enemies (`drone`, `boss_drone`, `zombie`)**, **3D Grenades (`frag`, `flash`, `emp`)**, **3D Props (`supply_crate`, `recall_tower`)**.
+          - **Kills the Opaque Yellow/Olive Rectangle & Red Error Banners:** Removes the glowing yellow fallback cube from `ArmaxFpsWeaponView`, enforces Filament `sample-transparent-view` (`isOpaque = false`, `View.BlendMode.TRANSLUCENT`, `isPostProcessingEnabled = true`, `skybox = null`, `clear = true`, `discard = true`, `clearColor = (0,0,0,0)`), and adds pure-Kotlin **`Gles3GlbFallbackView`** (`EGL_ALPHA_SIZE = 8`, `glClearColor(0,0,0,0)`) so every GPU renders real 3D meshes transparently over CameraX `PreviewView(COMPATIBLE)`.
+          - **M416 Default + 10 Unlocked Starter Guns + `TRY IT IN AR`:** Starter loadout now defaults to **`M416`** with **`M416`, `AKM`, `MP5`, `UMP45`, `AWM`, `Desert Eagle`, `S12K`, `RPG-7`, `Pulse Blaster A`, and `Blaster N (Nova)`** unlocked at Lv 1 (auto-migrating existing Room installs). All remaining 22+ weapons can be previewed and tested live anytime via **`TRY IT IN AR`**.
+          - **Real-Room Environmental Lighting Estimation:** Samples CameraX YUV luminance & chroma every `500ms` to dynamically tune Filament's key `DirectionalLight` intensity (`45_000f..135_000f`) and warm/cool RGB tint to match real rooms, outdoor sunlight, or dim hallways.
+          - **Includes All Prior Armax Upgrades:** BGMI Tactical Gold UI/UX & sticky immersive fullscreen, 6 bundled Google Fonts, singleton `ArmaxEmotionalAudioDirector` with 10 offline horror-inspired score stems, Combat "Juice & Kick" polish, tactile 3D gloved hands, diegetic 3-segment ammo bar, live Build Your Blaster 3D attachments, and Light Wars AR / BGMI multi-zoom scopes.
 
           ---
 
           ## Verified Bundled Contents
-          - **19** Kenney Blaster Kit `.glb` models (`assets/models/kenney_blasters/`)
-          - **35** real `.glb` firearm models (`assets/models/guns/` + `realistic_guns/`)
+          - **110** sanitized verified `.glb` models (`assets/models/clean_glb/`, `9.09 MB`)
+          - **32 / 32** weapons verified against `verified_models.json`
           - **121** curated SFX/BGM clips (`assets/audio/default_sfx/`)
           - **10** offline horror/tactical score stems & stingers (`assets/audio/score_stems/`)
           - **6** bundled Google Fonts (`Teko`, `Chakra Petch`, `Oxanium`, `Rajdhani`)
