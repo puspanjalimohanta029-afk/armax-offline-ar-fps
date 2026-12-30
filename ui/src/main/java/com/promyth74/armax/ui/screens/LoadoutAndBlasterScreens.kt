@@ -296,6 +296,7 @@ fun BuildBlasterContent(
     ownedIds: Set<String>,
     onEquipBlaster: (String) -> Unit,
     onAttachmentsChanged: (List<com.promyth74.armax.render.ChildAttachmentSpec>) -> Unit = {},
+    onTryInAr: (com.promyth74.armax.core.WeaponModelAsset) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -307,9 +308,11 @@ fun BuildBlasterContent(
     val filteredWeapons = remember(allWeapons, classFilter) {
         if (classFilter == null) allWeapons else allWeapons.filter { it.weaponClass == classFilter }
     }
+    var previewWeaponId by remember(wallet.equippedBlasterId) { mutableStateOf(wallet.equippedBlasterId) }
 
-    val activeWeapon = allWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
-        ?: allWeapons.firstOrNull { it.weaponClass == com.promyth74.armax.core.WeaponClass.BLASTER }
+    val activeWeapon = allWeapons.firstOrNull { it.id == previewWeaponId }
+        ?: allWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
+        ?: allWeapons.firstOrNull { it.id == "ar_m416" }
         ?: allWeapons.firstOrNull()
 
     if (activeWeapon == null) {
@@ -378,14 +381,18 @@ fun BuildBlasterContent(
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
                 items(filteredWeapons, key = { it.id }) { w ->
                     val active = w.id == activeWeapon.id
-                    val owned = ownedIds.contains(w.id) || w.weaponClass == com.promyth74.armax.core.WeaponClass.BLASTER
+                    val equipped = w.id == wallet.equippedBlasterId
+                    val owned = ownedIds.contains(w.id)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(4.dp))
-                            .background(if (active) palette.primaryAccent else palette.surface.copy(alpha = 0.90f))
-                            .border(1.dp, if (active) palette.primaryAccent else palette.hairline, RoundedCornerShape(4.dp))
-                            .clickable { onEquipBlaster(w.id) }
+                            .background(if (active) palette.primaryAccent.copy(alpha = 0.90f) else palette.surface.copy(alpha = 0.90f))
+                            .border(1.dp, if (active) palette.secondaryAccent else palette.hairline, RoundedCornerShape(4.dp))
+                            .clickable {
+                                previewWeaponId = w.id
+                                if (owned) onEquipBlaster(w.id)
+                            }
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -393,7 +400,7 @@ fun BuildBlasterContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = w.displayName,
-                                color = Color.White,
+                                color = if (active) Color(0xFF090907) else Color.White,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -406,15 +413,15 @@ fun BuildBlasterContent(
                                         w.aoeRadiusMeters > 0f -> " · ${w.aoeRadiusMeters}m AOE"
                                         else -> ""
                                     },
-                                color = if (active) Color.White.copy(alpha = 0.85f) else palette.textSecondary,
+                                color = if (active) Color(0xFF1A1408) else palette.textSecondary,
                                 fontSize = 7.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
-                            text = if (active) "EQP" else if (owned) "USE" else "LOCK",
-                            color = if (active) Color.White else if (owned) palette.secondaryAccent else palette.textSecondary,
+                            text = if (equipped) "EQP" else if (owned) "USE" else "LOCK",
+                            color = if (active) Color(0xFF090907) else if (owned) palette.secondaryAccent else palette.textSecondary,
                             fontSize = 7.sp,
                             fontWeight = FontWeight.Black,
                         )
@@ -460,7 +467,27 @@ fun BuildBlasterContent(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                RarityBadge(rarity = activeSkin?.rarity ?: activeWeapon.rarity)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(com.promyth74.armax.ui.theme.BgmiColors.GoldCtaGradient)
+                            .clickable { onTryInAr(activeWeapon.toWeaponModelAsset()) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "TRY IT IN AR",
+                            color = Color(0xFF090907),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 0.5.sp,
+                        )
+                    }
+                    RarityBadge(rarity = activeSkin?.rarity ?: activeWeapon.rarity)
+                }
             }
 
             val childAttachments = remember(opticId, muzzleId, gripId, laserId, magId) {

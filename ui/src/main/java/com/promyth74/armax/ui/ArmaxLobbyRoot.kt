@@ -163,13 +163,15 @@ fun ArmaxLobbyRoot(
 
     var activePbrSkin by remember { mutableStateOf(com.promyth74.armax.render.KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL) }
     var activeBlasterAttachments by remember { mutableStateOf<List<com.promyth74.armax.render.ChildAttachmentSpec>>(emptyList()) }
+    var trialWeaponOverride by remember { mutableStateOf<com.promyth74.armax.core.WeaponModelAsset?>(null) }
     val weaponsCatalog = remember { com.promyth74.armax.core.WeaponsCatalogLoader.loadFromAssets(context) }
     val equippedWeapon = remember(wallet.equippedBlasterId, weaponsCatalog) {
         weaponsCatalog.weapons.firstOrNull { it.id == wallet.equippedBlasterId }?.toWeaponModelAsset()
-            ?: ArmaxAssetCatalog.kenneyBlasters.firstOrNull { it.id == wallet.equippedBlasterId }
-            ?: weaponsCatalog.weapons.firstOrNull { it.id == "kb_a" }?.toWeaponModelAsset()
-            ?: ArmaxAssetCatalog.kenneyBlasters.first()
+            ?: ArmaxAssetCatalog.realisticWeapons.firstOrNull { it.id == wallet.equippedBlasterId }
+            ?: weaponsCatalog.weapons.firstOrNull { it.id == "ar_m416" }?.toWeaponModelAsset()
+            ?: ArmaxAssetCatalog.realisticWeapons.first()
     }
+    val combatWeapon = trialWeaponOverride ?: equippedWeapon
 
     ArmaxTheme(themeConfig = settings.theme) {
         val palette = LocalArmaxPalette.current
@@ -192,7 +194,7 @@ fun ArmaxLobbyRoot(
                     ArCombatScreen(
                         mode = selectedMode,
                         squadMode = squadMode,
-                        equippedWeapon = equippedWeapon,
+                        equippedWeapon = combatWeapon,
                         settings = settings,
                         pbrSkin = activePbrSkin,
                         attachments = activeBlasterAttachments,
@@ -217,7 +219,10 @@ fun ArmaxLobbyRoot(
                             }
                             reward
                         },
-                        onExitToLobby = { stage = AppStage.LOBBY },
+                        onExitToLobby = {
+                            trialWeaponOverride = null
+                            stage = AppStage.LOBBY
+                        },
                     )
                 }
 
@@ -378,10 +383,14 @@ fun ArmaxLobbyRoot(
                                     onEquipBlaster = { blasterId ->
                                         scope.launch {
                                             economyRepo.equipItem("BLASTER", blasterId)
-                                            showToast("Equipped blaster blueprint.")
+                                            showToast("Equipped $blasterId")
                                         }
                                     },
                                     onAttachmentsChanged = { next -> activeBlasterAttachments = next },
+                                    onTryInAr = { weaponAsset ->
+                                        trialWeaponOverride = weaponAsset
+                                        stage = AppStage.COMBAT
+                                    },
                                 )
 
                                 TopNavTab.ARMAX_PASS -> ArmaxPassContent(

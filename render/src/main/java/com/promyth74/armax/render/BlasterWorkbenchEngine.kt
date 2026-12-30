@@ -82,40 +82,40 @@ object BlasterWorkbenchCatalog {
 
     val optics: List<WorkbenchPart> = listOf(
         WorkbenchPart("opt_iron", "Iron Sights", WorkbenchSlot.OPTIC, null, SocketTransform(0f, -0.22f, 0f), adsSpeedDeltaMs = 0, zoomLabel = "1x"),
-        WorkbenchPart("opt_red_dot", "Red Dot", WorkbenchSlot.OPTIC, "models/realistic_guns/ultimate_glb/Scope.glb", SocketTransform(0f, 0.08f, -0.02f, 0.36f), adsSpeedDeltaMs = -15, recoilMultiplier = 0.96f, zoomLabel = "1.25x"),
-        WorkbenchPart("opt_holo", "Holo 1.25x", WorkbenchSlot.OPTIC, "models/realistic_guns/ultimate_glb/Scope.glb", SocketTransform(0f, 0.09f, -0.02f, 0.40f), adsSpeedDeltaMs = -10, recoilMultiplier = 0.94f, zoomLabel = "1.25x"),
-        WorkbenchPart("opt_2x", "2x Tactical", WorkbenchSlot.OPTIC, "models/realistic_guns/ultimate_glb/Scope.glb", SocketTransform(0f, 0.09f, -0.02f, 0.46f), damageDelta = 2, recoilMultiplier = 0.90f, adsSpeedDeltaMs = 15, zoomLabel = "2x"),
-        WorkbenchPart("opt_3x", "3x Prism", WorkbenchSlot.OPTIC, "models/realistic_guns/ultimate_glb/Scope.glb", SocketTransform(0f, 0.095f, -0.02f, 0.50f), damageDelta = 3, recoilMultiplier = 0.88f, adsSpeedDeltaMs = 25, zoomLabel = "3x"),
-        WorkbenchPart("opt_4x", "4x Marksman", WorkbenchSlot.OPTIC, "models/realistic_guns/ultimate_glb/Scope.glb", SocketTransform(0f, 0.10f, -0.02f, 0.54f), damageDelta = 4, recoilMultiplier = 0.85f, adsSpeedDeltaMs = 35, zoomLabel = "4x"),
-        WorkbenchPart("opt_6x", "6x Recon", WorkbenchSlot.OPTIC, "models/realistic_guns/ultimate_glb/Scope.glb", SocketTransform(0f, 0.105f, -0.02f, 0.60f), damageDelta = 6, recoilMultiplier = 0.82f, adsSpeedDeltaMs = 55, zoomLabel = "6x"),
-        WorkbenchPart("opt_8x", "8x Longshot", WorkbenchSlot.OPTIC, "models/realistic_guns/ultimate_glb/Scope.glb", SocketTransform(0f, 0.11f, -0.02f, 0.66f), damageDelta = 8, recoilMultiplier = 0.80f, adsSpeedDeltaMs = 70, zoomLabel = "8x"),
+        WorkbenchPart("opt_red_dot", "Red Dot", WorkbenchSlot.OPTIC, "models/clean_glb/scope.glb", SocketTransform(0f, 0.08f, -0.02f, 0.36f), adsSpeedDeltaMs = -15, recoilMultiplier = 0.96f, zoomLabel = "1.25x"),
+        WorkbenchPart("opt_holo", "Holo 1.25x", WorkbenchSlot.OPTIC, "models/clean_glb/scope.glb", SocketTransform(0f, 0.09f, -0.02f, 0.40f), adsSpeedDeltaMs = -10, recoilMultiplier = 0.94f, zoomLabel = "1.25x"),
+        WorkbenchPart("opt_2x", "2x Tactical", WorkbenchSlot.OPTIC, "models/clean_glb/scope.glb", SocketTransform(0f, 0.09f, -0.02f, 0.46f), damageDelta = 2, recoilMultiplier = 0.90f, adsSpeedDeltaMs = 15, zoomLabel = "2x"),
+        WorkbenchPart("opt_3x", "3x Prism", WorkbenchSlot.OPTIC, "models/clean_glb/scope.glb", SocketTransform(0f, 0.095f, -0.02f, 0.50f), damageDelta = 3, recoilMultiplier = 0.88f, adsSpeedDeltaMs = 25, zoomLabel = "3x"),
+        WorkbenchPart("opt_4x", "4x Marksman", WorkbenchSlot.OPTIC, "models/clean_glb/scope.glb", SocketTransform(0f, 0.10f, -0.02f, 0.54f), damageDelta = 4, recoilMultiplier = 0.85f, adsSpeedDeltaMs = 35, zoomLabel = "4x"),
+        WorkbenchPart("opt_6x", "6x Recon", WorkbenchSlot.OPTIC, "models/clean_glb/scope.glb", SocketTransform(0f, 0.105f, -0.02f, 0.60f), damageDelta = 6, recoilMultiplier = 0.82f, adsSpeedDeltaMs = 55, zoomLabel = "6x"),
+        WorkbenchPart("opt_8x", "8x Longshot", WorkbenchSlot.OPTIC, "models/clean_glb/scope.glb", SocketTransform(0f, 0.11f, -0.02f, 0.66f), damageDelta = 8, recoilMultiplier = 0.80f, adsSpeedDeltaMs = 70, zoomLabel = "8x"),
     )
 
     val muzzles: List<WorkbenchPart> = listOf(
         WorkbenchPart("muz_std", "Standard Barrel", WorkbenchSlot.MUZZLE, null, SocketTransform(0f, 0.0f, -0.22f)),
-        WorkbenchPart("muz_sup", "Suppressor", WorkbenchSlot.MUZZLE, "models/kenney_blasters/Models/GLTF format/foamBulletB.glb", SocketTransform(0f, 0.01f, -0.24f, 0.42f), damageDelta = -1, recoilMultiplier = 0.86f, adsSpeedDeltaMs = 15, suppressed = true),
-        WorkbenchPart("muz_comp", "Compensator", WorkbenchSlot.MUZZLE, "models/realistic_guns/ultimate_glb/Bayonet.glb", SocketTransform(0f, -0.02f, -0.23f, 0.35f), damageDelta = 2, recoilMultiplier = 0.78f, adsSpeedDeltaMs = 10),
-        WorkbenchPart("muz_plasma", "Plasma Splitter", WorkbenchSlot.MUZZLE, "models/kenney_blasters/Models/GLTF format/foamBulletA.glb", SocketTransform(0f, 0.01f, -0.25f, 0.45f), damageDelta = 6, rpmDelta = -30, recoilMultiplier = 0.92f),
+        WorkbenchPart("muz_sup", "Suppressor", WorkbenchSlot.MUZZLE, "models/clean_glb/kenney_foambulletb.glb", SocketTransform(0f, 0.01f, -0.24f, 0.42f), damageDelta = -1, recoilMultiplier = 0.86f, adsSpeedDeltaMs = 15, suppressed = true),
+        WorkbenchPart("muz_comp", "Compensator", WorkbenchSlot.MUZZLE, "models/clean_glb/bayonet.glb", SocketTransform(0f, -0.02f, -0.23f, 0.35f), damageDelta = 2, recoilMultiplier = 0.78f, adsSpeedDeltaMs = 10),
+        WorkbenchPart("muz_plasma", "Plasma Splitter", WorkbenchSlot.MUZZLE, "models/clean_glb/kenney_foambulleta.glb", SocketTransform(0f, 0.01f, -0.25f, 0.45f), damageDelta = 6, rpmDelta = -30, recoilMultiplier = 0.92f),
     )
 
     val grips: List<WorkbenchPart> = listOf(
         WorkbenchPart("grp_none", "No Grip", WorkbenchSlot.GRIP, null, SocketTransform(0f, -0.08f, -0.08f)),
-        WorkbenchPart("grp_vert", "Vertical Foregrip", WorkbenchSlot.GRIP, "models/realistic_guns/ultimate_glb/Bipod.glb", SocketTransform(0f, -0.08f, -0.08f, 0.38f), recoilMultiplier = 0.80f, adsSpeedDeltaMs = 10),
-        WorkbenchPart("grp_ang", "Angled Grip", WorkbenchSlot.GRIP, "models/realistic_guns/ultimate_glb/Tripod.glb", SocketTransform(0f, -0.08f, -0.10f, 0.34f), recoilMultiplier = 0.88f, adsSpeedDeltaMs = -30),
+        WorkbenchPart("grp_vert", "Vertical Foregrip", WorkbenchSlot.GRIP, "models/clean_glb/bipod.glb", SocketTransform(0f, -0.08f, -0.08f, 0.38f), recoilMultiplier = 0.80f, adsSpeedDeltaMs = 10),
+        WorkbenchPart("grp_ang", "Angled Grip", WorkbenchSlot.GRIP, "models/clean_glb/tripod.glb", SocketTransform(0f, -0.08f, -0.10f, 0.34f), recoilMultiplier = 0.88f, adsSpeedDeltaMs = -30),
     )
 
     val lasers: List<WorkbenchPart> = listOf(
         WorkbenchPart("las_none", "None", WorkbenchSlot.LASER, null, SocketTransform(0.05f, 0f, -0.12f)),
-        WorkbenchPart("las_red", "Red Laser", WorkbenchSlot.LASER, "models/kenney_blasters/Models/GLTF format/foamBulletA.glb", SocketTransform(0.045f, 0.0f, -0.12f, 0.22f), recoilMultiplier = 0.94f, adsSpeedDeltaMs = -15, laserColorHex = 0xFFFF4655L),
-        WorkbenchPart("las_green", "Green Laser", WorkbenchSlot.LASER, "models/kenney_blasters/Models/GLTF format/foamBulletA.glb", SocketTransform(0.045f, 0.0f, -0.12f, 0.22f), recoilMultiplier = 0.92f, adsSpeedDeltaMs = -20, laserColorHex = 0xFF2CE59BL),
-        WorkbenchPart("las_cyan", "Cyan Laser", WorkbenchSlot.LASER, "models/kenney_blasters/Models/GLTF format/foamBulletA.glb", SocketTransform(0.045f, 0.0f, -0.12f, 0.22f), recoilMultiplier = 0.90f, adsSpeedDeltaMs = -22, laserColorHex = 0xFF00F5D4L),
+        WorkbenchPart("las_red", "Red Laser", WorkbenchSlot.LASER, "models/clean_glb/kenney_foambulleta.glb", SocketTransform(0.045f, 0.0f, -0.12f, 0.22f), recoilMultiplier = 0.94f, adsSpeedDeltaMs = -15, laserColorHex = 0xFFFF4655L),
+        WorkbenchPart("las_green", "Green Laser", WorkbenchSlot.LASER, "models/clean_glb/kenney_foambulleta.glb", SocketTransform(0.045f, 0.0f, -0.12f, 0.22f), recoilMultiplier = 0.92f, adsSpeedDeltaMs = -20, laserColorHex = 0xFF2CE59BL),
+        WorkbenchPart("las_cyan", "Cyan Laser", WorkbenchSlot.LASER, "models/clean_glb/kenney_foambulleta.glb", SocketTransform(0.045f, 0.0f, -0.12f, 0.22f), recoilMultiplier = 0.90f, adsSpeedDeltaMs = -22, laserColorHex = 0xFF00F5D4L),
     )
 
     val magazines: List<WorkbenchPart> = listOf(
         WorkbenchPart("mag_std", "Standard Cell", WorkbenchSlot.MAGAZINE, null, SocketTransform(0f, -0.09f, 0.04f)),
-        WorkbenchPart("mag_ext", "Extended Cell", WorkbenchSlot.MAGAZINE, "models/kenney_blasters/Models/GLTF format/clipA.glb", SocketTransform(0f, -0.09f, 0.04f, 0.55f), magDelta = 12, adsSpeedDeltaMs = 15),
-        WorkbenchPart("mag_quick", "Quickdraw Mag", WorkbenchSlot.MAGAZINE, "models/kenney_blasters/Models/GLTF format/clipA.glb", SocketTransform(0f, -0.08f, 0.04f, 0.48f), magDelta = 4, adsSpeedDeltaMs = -20),
-        WorkbenchPart("mag_over", "Overcharge Core", WorkbenchSlot.MAGAZINE, "models/kenney_blasters/Models/GLTF format/foamBulletA.glb", SocketTransform(0f, -0.085f, 0.04f, 0.44f), damageDelta = 5, rpmDelta = 40, magDelta = 6, recoilMultiplier = 1.08f),
+        WorkbenchPart("mag_ext", "Extended Cell", WorkbenchSlot.MAGAZINE, "models/clean_glb/kenney_clipa.glb", SocketTransform(0f, -0.09f, 0.04f, 0.55f), magDelta = 12, adsSpeedDeltaMs = 15),
+        WorkbenchPart("mag_quick", "Quickdraw Mag", WorkbenchSlot.MAGAZINE, "models/clean_glb/kenney_clipa.glb", SocketTransform(0f, -0.08f, 0.04f, 0.48f), magDelta = 4, adsSpeedDeltaMs = -20),
+        WorkbenchPart("mag_over", "Overcharge Core", WorkbenchSlot.MAGAZINE, "models/clean_glb/kenney_foambulleta.glb", SocketTransform(0f, -0.085f, 0.04f, 0.44f), damageDelta = 5, rpmDelta = 40, magDelta = 6, recoilMultiplier = 1.08f),
     )
 
     fun computeEffectiveStats(weapon: WeaponDefinition, loadout: ModularBlasterLoadout): EffectiveWeaponStats {

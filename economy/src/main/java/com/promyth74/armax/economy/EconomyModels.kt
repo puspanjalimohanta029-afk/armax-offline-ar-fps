@@ -47,9 +47,9 @@ data class WalletState(
     val kills: Int = 142,
     val headshots: Int = 38,
     val deaths: Int = 41,
-    val equippedPrimaryId: String = "kb_b",
-    val equippedSidearmId: String = "kb_a",
-    val equippedBlasterId: String = "kb_n",
+    val equippedPrimaryId: String = "ar_m416",
+    val equippedSidearmId: String = "pt_deagle",
+    val equippedBlasterId: String = "ar_m416",
     val equippedSkinId: String = "skin_obsidian",
     val equippedCharmId: String = "charm_wing",
     val equippedTagCardId: String = "tag_promyth74",
@@ -169,7 +169,11 @@ object DefaultEconomyCatalog {
     )
 
     val starterOwnedIds: Set<String> = setOf(
-        "kb_a", "kb_b", "kb_c", "kb_n", "fe_ak",
+        // 10 Lv 1 Unlocked Starter Weapons across ALL packs (realistic + sanitized Kenney)
+        "ar_m416", "ar_akm", "smg_mp5", "smg_ump45",
+        "sn_awm", "pt_deagle", "sg_s12k", "hv_rpg7",
+        "kb_a", "kb_r",
+        // Starter cosmetics & attachments
         "skin_obsidian", "skin_arctic",
         "opt_holo", "opt_2x", "mag_ext",
         "charm_wing", "tag_promyth74",

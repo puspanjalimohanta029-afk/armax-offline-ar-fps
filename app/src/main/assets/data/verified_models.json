@@ -1,0 +1,1119 @@
+{
+  "version": 1,
+  "generator": "scripts/sanitize_models.py",
+  "totalModels": 110,
+  "totalBytes": 9532692,
+  "packs": {
+    "ultimate_glb": 25,
+    "flat_east": 10,
+    "quaternius": 18,
+    "low_poly_pack": 17,
+    "low_poly_guns_obj": 13,
+    "kenney_blasters": 19,
+    "armax_enemies": 3,
+    "armax_gadgets": 3,
+    "armax_props": 2
+  },
+  "models": [
+    {
+      "id": "assault_rifle_bgvuu4cumv",
+      "assetPath": "models/clean_glb/assault_rifle_bgvuu4cumv.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Assault_Rifle-Bgvuu4CUMV.glb",
+      "bytes": 153308,
+      "triangles": 1930,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "assault_rifle_fplucho45c",
+      "assetPath": "models/clean_glb/assault_rifle_fplucho45c.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Assault_Rifle-fpLucho45C.glb",
+      "bytes": 111952,
+      "triangles": 1378,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "assault_rifle",
+      "assetPath": "models/clean_glb/assault_rifle.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Assault_Rifle.glb",
+      "bytes": 105388,
+      "triangles": 1294,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "bayonet",
+      "assetPath": "models/clean_glb/bayonet.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Bayonet.glb",
+      "bytes": 22244,
+      "triangles": 240,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "bipod",
+      "assetPath": "models/clean_glb/bipod.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Bipod.glb",
+      "bytes": 38980,
+      "triangles": 476,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "bullpup",
+      "assetPath": "models/clean_glb/bullpup.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Bullpup.glb",
+      "bytes": 219408,
+      "triangles": 2778,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "pistol_52kqzphmef",
+      "assetPath": "models/clean_glb/pistol_52kqzphmef.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Pistol-52kQzphmeF.glb",
+      "bytes": 149192,
+      "triangles": 1878,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "pistol_j3i9kdq3kt",
+      "assetPath": "models/clean_glb/pistol_j3i9kdq3kt.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Pistol-J3i9KDQ3kt.glb",
+      "bytes": 78200,
+      "triangles": 968,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "pistol_z7aojju583",
+      "assetPath": "models/clean_glb/pistol_z7aojju583.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Pistol-Z7aOjJu583.glb",
+      "bytes": 116008,
+      "triangles": 1442,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "pistol",
+      "assetPath": "models/clean_glb/pistol.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Pistol.glb",
+      "bytes": 85484,
+      "triangles": 1040,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "pistol_compact_east",
+      "assetPath": "models/clean_glb/pistol_compact_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Pistol_Compact_East.glb",
+      "bytes": 101724,
+      "triangles": 1212,
+      "materials": 8,
+      "verified": true
+    },
+    {
+      "id": "pistol_full_east",
+      "assetPath": "models/clean_glb/pistol_full_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Pistol_Full_East.glb",
+      "bytes": 99512,
+      "triangles": 1194,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "revolver_9c26wspms0",
+      "assetPath": "models/clean_glb/revolver_9c26wspms0.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Revolver-9C26wSpMS0.glb",
+      "bytes": 115404,
+      "triangles": 1434,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "revolver_xrnluz6kqj",
+      "assetPath": "models/clean_glb/revolver_xrnluz6kqj.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Revolver-XrnLUz6kQj.glb",
+      "bytes": 106764,
+      "triangles": 1334,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "revolver",
+      "assetPath": "models/clean_glb/revolver.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Revolver.glb",
+      "bytes": 84300,
+      "triangles": 1046,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "rifle_assault_east",
+      "assetPath": "models/clean_glb/rifle_assault_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Rifle_Assault_East.glb",
+      "bytes": 261260,
+      "triangles": 3268,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "rifle_battle_east",
+      "assetPath": "models/clean_glb/rifle_battle_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Rifle_Battle_East.glb",
+      "bytes": 251444,
+      "triangles": 3142,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "smg_compact_east",
+      "assetPath": "models/clean_glb/smg_compact_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/SMG_Compact_East.glb",
+      "bytes": 137688,
+      "triangles": 1684,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "smg_full_east",
+      "assetPath": "models/clean_glb/smg_full_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/SMG_Full_East.glb",
+      "bytes": 172656,
+      "triangles": 2132,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "scope",
+      "assetPath": "models/clean_glb/scope.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Scope.glb",
+      "bytes": 39176,
+      "triangles": 468,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "shotgun_zmptnh7njl",
+      "assetPath": "models/clean_glb/shotgun_zmptnh7njl.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Shotgun-ZmPTnh7njL.glb",
+      "bytes": 79808,
+      "triangles": 978,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "shotgun",
+      "assetPath": "models/clean_glb/shotgun.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Shotgun.glb",
+      "bytes": 62552,
+      "triangles": 746,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "shotgun_auto_east",
+      "assetPath": "models/clean_glb/shotgun_auto_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Shotgun_Auto_East.glb",
+      "bytes": 156652,
+      "triangles": 1927,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "shotgun_pump_east",
+      "assetPath": "models/clean_glb/shotgun_pump_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Shotgun_Pump_East.glb",
+      "bytes": 122936,
+      "triangles": 1506,
+      "materials": 6,
+      "verified": true
+    },
+    {
+      "id": "shotgun_sawed_off",
+      "assetPath": "models/clean_glb/shotgun_sawed_off.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Shotgun_Sawed_Off.glb",
+      "bytes": 79052,
+      "triangles": 956,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "shotgun_short_stock",
+      "assetPath": "models/clean_glb/shotgun_short_stock.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Shotgun_Short_Stock.glb",
+      "bytes": 129380,
+      "triangles": 1612,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "sniper_material_east",
+      "assetPath": "models/clean_glb/sniper_material_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Sniper_Material_East.glb",
+      "bytes": 197604,
+      "triangles": 2452,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "sniper_rifle_asomzierq3",
+      "assetPath": "models/clean_glb/sniper_rifle_asomzierq3.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Sniper_Rifle-ASOMZIErq3.glb",
+      "bytes": 112228,
+      "triangles": 1382,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "sniper_rifle_tkabjaeofl",
+      "assetPath": "models/clean_glb/sniper_rifle_tkabjaeofl.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Sniper_Rifle-TKaBjAEofL.glb",
+      "bytes": 138752,
+      "triangles": 1722,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "sniper_rifle_i65heldsw6",
+      "assetPath": "models/clean_glb/sniper_rifle_i65heldsw6.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Sniper_Rifle-i65hEldsw6.glb",
+      "bytes": 136952,
+      "triangles": 1688,
+      "materials": 6,
+      "verified": true
+    },
+    {
+      "id": "sniper_rifle",
+      "assetPath": "models/clean_glb/sniper_rifle.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Sniper_Rifle.glb",
+      "bytes": 109256,
+      "triangles": 1344,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "sniper_rifle_east",
+      "assetPath": "models/clean_glb/sniper_rifle_east.glb",
+      "pack": "flat_east",
+      "source": "app/src/main/assets/models/guns/Sniper_Rifle_East.glb",
+      "bytes": 234788,
+      "triangles": 2930,
+      "materials": 7,
+      "verified": true
+    },
+    {
+      "id": "submachine_gun_nsp3juku73",
+      "assetPath": "models/clean_glb/submachine_gun_nsp3juku73.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Submachine_Gun-nsP3JukU73.glb",
+      "bytes": 125760,
+      "triangles": 1566,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "submachine_gun",
+      "assetPath": "models/clean_glb/submachine_gun.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Submachine_Gun.glb",
+      "bytes": 110784,
+      "triangles": 1374,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "tripod",
+      "assetPath": "models/clean_glb/tripod.glb",
+      "pack": "ultimate_glb",
+      "source": "app/src/main/assets/models/guns/Tripod.glb",
+      "bytes": 52404,
+      "triangles": 648,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "quat_assaultrifle_1",
+      "assetPath": "models/clean_glb/quat_assaultrifle_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/AssaultRifle_1.obj",
+      "bytes": 100528,
+      "triangles": 1244,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "quat_assaultrifle_2",
+      "assetPath": "models/clean_glb/quat_assaultrifle_2.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/AssaultRifle_2.obj",
+      "bytes": 105248,
+      "triangles": 1294,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "quat_assaultrifle_3",
+      "assetPath": "models/clean_glb/quat_assaultrifle_3.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/AssaultRifle_3.obj",
+      "bytes": 98536,
+      "triangles": 1208,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "quat_assaultrifle2_1",
+      "assetPath": "models/clean_glb/quat_assaultrifle2_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/AssaultRifle2_1.obj",
+      "bytes": 153068,
+      "triangles": 1928,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "quat_bullpup_1",
+      "assetPath": "models/clean_glb/quat_bullpup_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Bullpup_1.obj",
+      "bytes": 219688,
+      "triangles": 2782,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "quat_bullpup_2",
+      "assetPath": "models/clean_glb/quat_bullpup_2.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Bullpup_2.obj",
+      "bytes": 200500,
+      "triangles": 2536,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "quat_submachinegun_1",
+      "assetPath": "models/clean_glb/quat_submachinegun_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/SubmachineGun_1.obj",
+      "bytes": 94104,
+      "triangles": 1162,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "quat_submachinegun_2",
+      "assetPath": "models/clean_glb/quat_submachinegun_2.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/SubmachineGun_2.obj",
+      "bytes": 110500,
+      "triangles": 1372,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "quat_submachinegun_3",
+      "assetPath": "models/clean_glb/quat_submachinegun_3.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/SubmachineGun_3.obj",
+      "bytes": 125468,
+      "triangles": 1564,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "quat_sniperrifle_1",
+      "assetPath": "models/clean_glb/quat_sniperrifle_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/SniperRifle_1.obj",
+      "bytes": 112080,
+      "triangles": 1382,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "quat_sniperrifle_2",
+      "assetPath": "models/clean_glb/quat_sniperrifle_2.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/SniperRifle_2.obj",
+      "bytes": 139408,
+      "triangles": 1732,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "quat_shotgun_1",
+      "assetPath": "models/clean_glb/quat_shotgun_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Shotgun_1.obj",
+      "bytes": 102568,
+      "triangles": 1270,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "quat_shotgun_2",
+      "assetPath": "models/clean_glb/quat_shotgun_2.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Shotgun_2.obj",
+      "bytes": 62480,
+      "triangles": 746,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "quat_shotgun_sawedoff",
+      "assetPath": "models/clean_glb/quat_shotgun_sawedoff.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Shotgun_SawedOff.obj",
+      "bytes": 78796,
+      "triangles": 955,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "quat_pistol_1",
+      "assetPath": "models/clean_glb/quat_pistol_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Pistol_1.obj",
+      "bytes": 85128,
+      "triangles": 1036,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "quat_pistol_2",
+      "assetPath": "models/clean_glb/quat_pistol_2.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Pistol_2.obj",
+      "bytes": 96776,
+      "triangles": 1196,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "quat_revolver_1",
+      "assetPath": "models/clean_glb/quat_revolver_1.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Revolver_1.obj",
+      "bytes": 84256,
+      "triangles": 1046,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "quat_revolver_2",
+      "assetPath": "models/clean_glb/quat_revolver_2.glb",
+      "pack": "quaternius",
+      "source": "app/src/main/assets/models/realistic_guns/quaternius/OBJ/Revolver_2.obj",
+      "bytes": 101152,
+      "triangles": 1252,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "lpp_assaultrifle_01",
+      "assetPath": "models/clean_glb/lpp_assaultrifle_01.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Assault Rifle/AssaultRifle_01.obj",
+      "bytes": 78368,
+      "triangles": 968,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_assaultrifle_02",
+      "assetPath": "models/clean_glb/lpp_assaultrifle_02.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Assault Rifle/AssaultRifle_02.obj",
+      "bytes": 117752,
+      "triangles": 1473,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_assaultrifle_03",
+      "assetPath": "models/clean_glb/lpp_assaultrifle_03.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Assault Rifle/AssaultRifle_03.obj",
+      "bytes": 84820,
+      "triangles": 1062,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "lpp_pistol_01",
+      "assetPath": "models/clean_glb/lpp_pistol_01.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Pistol/Pistol_01.obj",
+      "bytes": 95056,
+      "triangles": 1160,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "lpp_pistol_02",
+      "assetPath": "models/clean_glb/lpp_pistol_02.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Pistol/Pistol_02.obj",
+      "bytes": 43652,
+      "triangles": 524,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_pistol_03",
+      "assetPath": "models/clean_glb/lpp_pistol_03.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Pistol/Pistol_03.obj",
+      "bytes": 130340,
+      "triangles": 1646,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "lpp_revolver_01",
+      "assetPath": "models/clean_glb/lpp_revolver_01.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Revolver/Revolver_01.obj",
+      "bytes": 71680,
+      "triangles": 894,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "lpp_revolver_02",
+      "assetPath": "models/clean_glb/lpp_revolver_02.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Revolver/Revolver_02.obj",
+      "bytes": 66700,
+      "triangles": 830,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "lpp_shotgun_01",
+      "assetPath": "models/clean_glb/lpp_shotgun_01.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Shotgun/Shotgun_01.obj",
+      "bytes": 57424,
+      "triangles": 700,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_shotgun_03",
+      "assetPath": "models/clean_glb/lpp_shotgun_03.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Shotgun/Shotgun_03.obj",
+      "bytes": 37532,
+      "triangles": 456,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "lpp_sniperrifle_01",
+      "assetPath": "models/clean_glb/lpp_sniperrifle_01.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Sniper Rifle/SniperRifle_01.obj",
+      "bytes": 81176,
+      "triangles": 994,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "lpp_sniperrifle_02",
+      "assetPath": "models/clean_glb/lpp_sniperrifle_02.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Sniper Rifle/SniperRifle_02.obj",
+      "bytes": 141800,
+      "triangles": 1782,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_submachinegun_01",
+      "assetPath": "models/clean_glb/lpp_submachinegun_01.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Submachine Gun/SubmachineGun_01.obj",
+      "bytes": 48204,
+      "triangles": 572,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "lpp_submachinegun_02",
+      "assetPath": "models/clean_glb/lpp_submachinegun_02.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Submachine Gun/SubmachineGun_02.obj",
+      "bytes": 67052,
+      "triangles": 824,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_submachinegun_05",
+      "assetPath": "models/clean_glb/lpp_submachinegun_05.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Submachine Gun-I9pqB6HWIC/SubmachineGun_05.obj",
+      "bytes": 83388,
+      "triangles": 1034,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_submachinegun_03",
+      "assetPath": "models/clean_glb/lpp_submachinegun_03.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Submachine Gun-e66LWULNG4/SubmachineGun_03.obj",
+      "bytes": 91660,
+      "triangles": 1140,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpp_submachinegun_04",
+      "assetPath": "models/clean_glb/lpp_submachinegun_04.glb",
+      "pack": "low_poly_pack",
+      "source": "app/src/main/assets/models/realistic_guns/low_poly_pack/Submachine Gun-wnFec6z9ii/SubmachineGun_04.obj",
+      "bytes": 74340,
+      "triangles": 918,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "lpo_fusil_1",
+      "assetPath": "models/clean_glb/lpo_fusil_1.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/fusil/fusil_1.obj",
+      "bytes": 76248,
+      "triangles": 964,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_fusil_2",
+      "assetPath": "models/clean_glb/lpo_fusil_2.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/fusil/fusil_2.obj",
+      "bytes": 72952,
+      "triangles": 922,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_fusil_3",
+      "assetPath": "models/clean_glb/lpo_fusil_3.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/fusil/fusil_3.obj",
+      "bytes": 103324,
+      "triangles": 1311,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_fusil_4",
+      "assetPath": "models/clean_glb/lpo_fusil_4.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/fusil/fusil_4.obj",
+      "bytes": 79688,
+      "triangles": 1008,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_subfusil_1",
+      "assetPath": "models/clean_glb/lpo_subfusil_1.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/subfusil/subfusil_1.obj",
+      "bytes": 54084,
+      "triangles": 680,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_subfusil_2",
+      "assetPath": "models/clean_glb/lpo_subfusil_2.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/subfusil/subfusil_2.obj",
+      "bytes": 68620,
+      "triangles": 866,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_subfusil_3",
+      "assetPath": "models/clean_glb/lpo_subfusil_3.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/subfusil/subfusil_3.obj",
+      "bytes": 47532,
+      "triangles": 596,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_sniper_0",
+      "assetPath": "models/clean_glb/lpo_sniper_0.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/snipers/sniper_0.obj",
+      "bytes": 148148,
+      "triangles": 1886,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_sniper_1",
+      "assetPath": "models/clean_glb/lpo_sniper_1.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/snipers/sniper_1.obj",
+      "bytes": 86764,
+      "triangles": 1099,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_shotgun_1",
+      "assetPath": "models/clean_glb/lpo_shotgun_1.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/shotguns/shotgun_1.obj",
+      "bytes": 32580,
+      "triangles": 404,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_shotgun_2",
+      "assetPath": "models/clean_glb/lpo_shotgun_2.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/shotguns/shotgun_2.obj",
+      "bytes": 43628,
+      "triangles": 546,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_pistol_1",
+      "assetPath": "models/clean_glb/lpo_pistol_1.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/pistols/pistol_1.obj",
+      "bytes": 50728,
+      "triangles": 637,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "lpo_pistol_2",
+      "assetPath": "models/clean_glb/lpo_pistol_2.glb",
+      "pack": "low_poly_guns_obj",
+      "source": "app/src/main/assets/models/realistic_guns/obj/low_poly_guns_obj/pistols/pistol_2.obj",
+      "bytes": 54392,
+      "triangles": 684,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "kenney_blastera",
+      "assetPath": "models/clean_glb/kenney_blastera.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterA.glb",
+      "bytes": 32580,
+      "triangles": 372,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterb",
+      "assetPath": "models/clean_glb/kenney_blasterb.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterB.glb",
+      "bytes": 38428,
+      "triangles": 447,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterc",
+      "assetPath": "models/clean_glb/kenney_blasterc.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterC.glb",
+      "bytes": 36404,
+      "triangles": 421,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterd",
+      "assetPath": "models/clean_glb/kenney_blasterd.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterD.glb",
+      "bytes": 44112,
+      "triangles": 509,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "kenney_blastere",
+      "assetPath": "models/clean_glb/kenney_blastere.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterE.glb",
+      "bytes": 79376,
+      "triangles": 961,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterf",
+      "assetPath": "models/clean_glb/kenney_blasterf.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterF.glb",
+      "bytes": 81404,
+      "triangles": 987,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterg",
+      "assetPath": "models/clean_glb/kenney_blasterg.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterG.glb",
+      "bytes": 43268,
+      "triangles": 509,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterh",
+      "assetPath": "models/clean_glb/kenney_blasterh.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterH.glb",
+      "bytes": 22908,
+      "triangles": 248,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasteri",
+      "assetPath": "models/clean_glb/kenney_blasteri.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterI.glb",
+      "bytes": 56128,
+      "triangles": 663,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterj",
+      "assetPath": "models/clean_glb/kenney_blasterj.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterJ.glb",
+      "bytes": 56688,
+      "triangles": 681,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterk",
+      "assetPath": "models/clean_glb/kenney_blasterk.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterK.glb",
+      "bytes": 28116,
+      "triangles": 304,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterl",
+      "assetPath": "models/clean_glb/kenney_blasterl.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterL.glb",
+      "bytes": 32712,
+      "triangles": 363,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "kenney_blasterm",
+      "assetPath": "models/clean_glb/kenney_blasterm.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterM.glb",
+      "bytes": 41952,
+      "triangles": 503,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "kenney_blastern",
+      "assetPath": "models/clean_glb/kenney_blastern.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/blasterN.glb",
+      "bytes": 49632,
+      "triangles": 580,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "kenney_clipa",
+      "assetPath": "models/clean_glb/kenney_clipa.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/clipA.glb",
+      "bytes": 11096,
+      "triangles": 108,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "kenney_foambulleta",
+      "assetPath": "models/clean_glb/kenney_foambulleta.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/foamBulletA.glb",
+      "bytes": 8204,
+      "triangles": 92,
+      "materials": 1,
+      "verified": true
+    },
+    {
+      "id": "kenney_foambulletb",
+      "assetPath": "models/clean_glb/kenney_foambulletb.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/foamBulletB.glb",
+      "bytes": 12812,
+      "triangles": 140,
+      "materials": 2,
+      "verified": true
+    },
+    {
+      "id": "kenney_targeta",
+      "assetPath": "models/clean_glb/kenney_targeta.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/targetA.glb",
+      "bytes": 21096,
+      "triangles": 236,
+      "materials": 3,
+      "verified": true
+    },
+    {
+      "id": "kenney_targetb",
+      "assetPath": "models/clean_glb/kenney_targetb.glb",
+      "pack": "kenney_blasters",
+      "source": "app/src/main/assets/models/kenney_blasters/Models/GLTF format/targetB.glb",
+      "bytes": 25064,
+      "triangles": 276,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "enemy_drone",
+      "assetPath": "models/clean_glb/enemy_drone.glb",
+      "pack": "armax_enemies",
+      "source": "procedural_sanitizer",
+      "bytes": 25636,
+      "triangles": 236,
+      "materials": 9,
+      "verified": true
+    },
+    {
+      "id": "enemy_boss_drone",
+      "assetPath": "models/clean_glb/enemy_boss_drone.glb",
+      "pack": "armax_enemies",
+      "source": "procedural_sanitizer",
+      "bytes": 23504,
+      "triangles": 208,
+      "materials": 9,
+      "verified": true
+    },
+    {
+      "id": "enemy_zombie",
+      "assetPath": "models/clean_glb/enemy_zombie.glb",
+      "pack": "armax_enemies",
+      "source": "procedural_sanitizer",
+      "bytes": 22428,
+      "triangles": 156,
+      "materials": 13,
+      "verified": true
+    },
+    {
+      "id": "grenade_frag",
+      "assetPath": "models/clean_glb/grenade_frag.glb",
+      "pack": "armax_gadgets",
+      "source": "procedural_sanitizer",
+      "bytes": 17524,
+      "triangles": 172,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "grenade_flash",
+      "assetPath": "models/clean_glb/grenade_flash.glb",
+      "pack": "armax_gadgets",
+      "source": "procedural_sanitizer",
+      "bytes": 20040,
+      "triangles": 204,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "grenade_emp",
+      "assetPath": "models/clean_glb/grenade_emp.glb",
+      "pack": "armax_gadgets",
+      "source": "procedural_sanitizer",
+      "bytes": 15840,
+      "triangles": 160,
+      "materials": 4,
+      "verified": true
+    },
+    {
+      "id": "supply_crate",
+      "assetPath": "models/clean_glb/supply_crate.glb",
+      "pack": "armax_props",
+      "source": "procedural_sanitizer",
+      "bytes": 11028,
+      "triangles": 88,
+      "materials": 5,
+      "verified": true
+    },
+    {
+      "id": "recall_tower",
+      "assetPath": "models/clean_glb/recall_tower.glb",
+      "pack": "armax_props",
+      "source": "procedural_sanitizer",
+      "bytes": 15796,
+      "triangles": 160,
+      "materials": 4,
+      "verified": true
+    }
+  ]
+}

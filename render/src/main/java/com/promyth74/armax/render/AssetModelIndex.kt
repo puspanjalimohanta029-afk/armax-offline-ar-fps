@@ -64,13 +64,22 @@ object AssetModelIndex {
                 allGlbPaths.add(child)
                 byExactLower[child.lowercase()] = child
                 val stem = normalizeStem(child)
-                // Prefer kenney_blasters/ or guns/ when duplicate stems exist
+                // ALWAYS prefer sanitized uncompressed models/clean_glb/ over raw third-party packs
                 val existing = byNormalizedStem[stem]
+                val isClean = child.startsWith("models/clean_glb/")
+                val existingIsClean = existing?.startsWith("models/clean_glb/") == true
                 if (existing == null ||
-                    (child.contains("kenney_blasters") && !existing.contains("kenney_blasters")) ||
-                    (child.startsWith("models/guns/") && !existing.contains("kenney_blasters"))
+                    (isClean && !existingIsClean) ||
+                    (!existingIsClean && child.startsWith("models/guns/"))
                 ) {
                     byNormalizedStem[stem] = child
+                }
+                // Also register stripped `kenney_` alias so legacy blasterA.glb/blasterN.glb resolve to clean_glb!
+                if (isClean && stem.startsWith("kenney")) {
+                    val shortAlias = stem.removePrefix("kenney")
+                    if (shortAlias.isNotEmpty()) {
+                        byNormalizedStem[shortAlias] = child
+                    }
                 }
             } else if (!entry.contains('.')) {
                 scanRecursive(am, child)

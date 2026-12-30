@@ -173,11 +173,17 @@ class ArmaxFpsWeaponView(
     private var currentSurfaceHeight: Int = 0
     private var backendLabel: String = "UNKNOWN"
 
+    // Automatic pure OpenGL ES 3.0 translucent fallback (ZERO opaque yellow cube, ZERO blocking error banner!)
+    private var glesFallbackView: Gles3GlbFallbackView? = null
+    private var usingGlesFallback: Boolean = false
+
     // Reusable matrix buffers (zero GC churn per frame)
     private val rootMat = FloatArray(16)
     private val workMat = FloatArray(16)
 
     init {
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        setWillNotDraw(false)
         addView(textureView)
         AssetModelIndex.ensureIndexed(context)
         try {
@@ -186,7 +192,58 @@ class ArmaxFpsWeaponView(
             val msg = "Filament init failed: ${t.javaClass.simpleName}: ${t.message}"
             Log.e(TAG, msg, t)
             onError?.invoke(msg)
+            activateGles3Fallback(pendingModelPath)
         }
+    }
+
+    private fun activateGles3Fallback(assetPath: String?) {
+        if (usingGlesFallback || isDestroyed) return
+        usingGlesFallback = true
+        stopLoop()
+        Log.w(TAG, "Activating pure OpenGL ES 3.0 translucent fallback renderer for '${assetPath ?: "none"}'")
+        post {
+            if (isDestroyed) return@post
+            textureView.visibility = GONE
+            val fb = Gles3GlbFallbackView(context, showcaseMode = showcaseMode).apply {
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+                autoSpin = showcaseAutoSpin
+                yawDeg = showcaseYawDeg
+                pitchDeg = showcasePitchDeg
+                if (assetPath != null) {
+                    val resolved = AssetModelIndex.resolveGlbPath(context, assetPath, fallbackKeyword = pendingCategory)
+                        ?: assetPath
+                    setModelPath(resolved)
+                }
+            }
+            glesFallbackView = fb
+            addView(fb)
+            if (isPaused) fb.pause()
+        }
+    }
+
+    /**
+     * Step 4: Real-room environmental lighting estimation driven by CameraX ImageAnalysis.
+     * Dynamically tunes Filament's key DirectionalLight intensity (45_000f..135_000f) and RGB tint.
+     */
+    fun setEnvironmentalLighting(normalizedLuminance: Float, rTint: Float, gTint: Float, bTint: Float) {
+        val lum = normalizedLuminance.coerceIn(0f, 1f)
+        val intensity = 45_000f + lum * 90_000f
+        val r = rTint.coerceIn(0.68f, 1.15f)
+        val g = gTint.coerceIn(0.68f, 1.15f)
+        val b = bTint.coerceIn(0.68f, 1.15f)
+
+        if (usingGlesFallback) {
+            glesFallbackView?.setAmbientLight(0.55f + lum * 0.75f, r, g, b)
+            return
+        }
+        val eng = engine ?: return
+        val lm = eng.lightManager
+        val keyInst = lm.getInstance(keyLightEntity)
+        if (keyInst != 0) {
+            lm.setIntensity(keyInst, intensity)
+            lm.setColor(keyInst, r, g, b)
+        }
+        indirectLight?.intensity = 22_000f + lum * 20_000f
     }
 
     private fun initFilamentEngine() {
@@ -212,17 +269,19 @@ class ArmaxFpsWeaponView(
         val cam = eng.createCamera(cameraEntity)
         camera = cam
 
-        // Crisp alpha-transparent overlay configuration over CameraX PreviewView(COMPATIBLE)
+        // Exact Google Filament sample-transparent-view configuration (ZERO opaque yellow/olive box!)
         scn.skybox = null
         v.scene = scn
         v.camera = cam
         v.blendMode = View.BlendMode.TRANSLUCENT
+        v.isPostProcessingEnabled = true
         v.antiAliasing = View.AntiAliasing.NONE
         v.dynamicResolutionOptions = v.dynamicResolutionOptions.apply { enabled = false }
         v.ambientOcclusionOptions = v.ambientOcclusionOptions.apply { enabled = false }
         v.fogOptions = v.fogOptions.apply { enabled = false }
         ren.clearOptions = ren.clearOptions.apply {
             clear = true
+            discard = true
             clearColor = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
         }
 
@@ -473,6 +532,11 @@ class ArmaxFpsWeaponView(
         skinTintOverrideHex = skinTintOverride
         pendingAttachments = attachments
         springAnimator.setWeaponCategory(category)
+        if (usingGlesFallback) {
+            val resolved = AssetModelIndex.resolveGlbPath(context, modelAssetPath, fallbackKeyword = category)
+                ?: modelAssetPath
+            glesFallbackView?.setModelPath(resolved)
+        }
         if (changedWeapon && loadedModelPath != null && !showcaseMode) {
             springAnimator.triggerEquip()
         }
@@ -493,11 +557,16 @@ class ArmaxFpsWeaponView(
     fun pause() {
         isPaused = true
         stopLoop()
+        glesFallbackView?.pause()
     }
 
     fun resume() {
         isPaused = false
-        if (!isDestroyed) startLoop()
+        if (usingGlesFallback) {
+            glesFallbackView?.resume()
+        } else if (!isDestroyed) {
+            startLoop()
+        }
     }
 
     fun startLoop() {
@@ -771,14 +840,26 @@ class ArmaxFpsWeaponView(
                         rewind()
                     }
                 }
-                obj.kind == WorldEntityKind.DRONE -> ProceduralGlbFactory.buildAttackDroneGlb()
-                obj.kind == WorldEntityKind.ZOMBIE -> {
-                    val discovered = AssetModelIndex.findFirstByKeywords(context, "zombie")
-                    if (discovered != null) readAssetToDirectBuffer(discovered) ?: ProceduralGlbFactory.buildZombieEnemyGlb()
-                    else ProceduralGlbFactory.buildZombieEnemyGlb()
+                obj.kind == WorldEntityKind.DRONE -> {
+                    val path = if (obj.id.contains("boss", ignoreCase = true)) {
+                        "models/clean_glb/enemy_boss_drone.glb"
+                    } else {
+                        "models/clean_glb/enemy_drone.glb"
+                    }
+                    readAssetToDirectBuffer(path) ?: ProceduralGlbFactory.buildAttackDroneGlb()
                 }
-                obj.kind == WorldEntityKind.SUPPLY_CRATE -> ProceduralGlbFactory.buildSupplyCrateGlb()
-                else -> ProceduralGlbFactory.buildRecallTowerGlb()
+                obj.kind == WorldEntityKind.ZOMBIE -> {
+                    readAssetToDirectBuffer("models/clean_glb/enemy_zombie.glb")
+                        ?: ProceduralGlbFactory.buildZombieEnemyGlb()
+                }
+                obj.kind == WorldEntityKind.SUPPLY_CRATE -> {
+                    readAssetToDirectBuffer("models/clean_glb/supply_crate.glb")
+                        ?: ProceduralGlbFactory.buildSupplyCrateGlb()
+                }
+                else -> {
+                    readAssetToDirectBuffer("models/clean_glb/recall_tower.glb")
+                        ?: ProceduralGlbFactory.buildRecallTowerGlb()
+                }
             }
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to read world object buffer for ${obj.kind}", t)
@@ -815,14 +896,13 @@ class ArmaxFpsWeaponView(
             normScale = normScale,
             center = floatArrayOf(box.center[0], box.center[1], box.center[2]),
         ).also {
-            // Confirm root transform exists
             if (rootInst == 0) Log.w(TAG, "WorldNode ${obj.id} has no transform instance!")
         }
     }
 
     /**
-     * Loads a real .glb via AssetModelIndex (never swallows errors silently!), logs exact
-     * entity & renderable counts, centers & scales bounding box, and parents under weaponRootEntity.
+     * Loads a verified clean_glb via AssetModelIndex. Never renders an opaque yellow diagnostic cube:
+     * if gltfio rejects a file, seamlessly retries sanitized fallback model or switches to Gles3GlbFallbackView.
      */
     private fun loadPrimaryWeaponGlb(requestedPath: String, category: String) {
         val eng = engine ?: return
@@ -841,61 +921,55 @@ class ArmaxFpsWeaponView(
         lastAppliedSkinId = ""
 
         val resolvedPath = AssetModelIndex.resolveGlbPath(context, requestedPath, fallbackKeyword = category)
-        var usedFallbackCube = false
-        val buffer: ByteBuffer = when {
-            resolvedPath != null -> {
-                readAssetToDirectBuffer(resolvedPath) ?: run {
-                    val err = "Asset read failed: '$resolvedPath' (requested '$requestedPath')"
-                    Log.e(TAG, err)
-                    onError?.invoke(err)
-                    usedFallbackCube = true
-                    ProceduralGlbFactory.buildFallbackDiagnosticCubeGlb()
-                }
-            }
-            else -> {
-                val err = "GLB NOT FOUND: '$requestedPath' (0 matching models in assets/models/)"
-                Log.e(TAG, err)
-                onError?.invoke(err)
-                usedFallbackCube = true
-                ProceduralGlbFactory.buildFallbackDiagnosticCubeGlb()
-            }
+            ?: AssetModelIndex.resolveGlbPath(context, "models/clean_glb/assault_rifle.glb", fallbackKeyword = "rifle")
+        if (resolvedPath == null) {
+            val err = "No clean .glb model found for '$requestedPath'"
+            Log.e(TAG, err)
+            onError?.invoke(err)
+            return
+        }
+
+        val buffer = readAssetToDirectBuffer(resolvedPath)
+        if (buffer == null) {
+            val err = "Asset read failed: '$resolvedPath'"
+            Log.e(TAG, err)
+            onError?.invoke(err)
+            activateGles3Fallback(resolvedPath)
+            return
         }
 
         val asset = try {
             loader.createAsset(buffer)
-                ?: throw IllegalStateException("gltfio AssetLoader.createAsset returned null for '${resolvedPath ?: requestedPath}'")
+                ?: throw IllegalStateException("gltfio createAsset returned null for '$resolvedPath'")
         } catch (t: Throwable) {
-            val err = "GLB parse error (${resolvedPath ?: requestedPath}): ${t.message}"
-            Log.e(TAG, err, t)
-            onError?.invoke(err)
-            usedFallbackCube = true
-            loader.createAsset(ProceduralGlbFactory.buildFallbackDiagnosticCubeGlb()) ?: return
+            Log.e(TAG, "GLB parse failed for '$resolvedPath', switching to GLES3 fallback", t)
+            onError?.invoke("Switched to GLES3 renderer (${resolvedPath.substringAfterLast('/')})")
+            activateGles3Fallback(resolvedPath)
+            return
         }
 
         try {
             resLoader.loadResources(asset)
             asset.releaseSourceData()
         } catch (t: Throwable) {
-            val err = "gltfio loadResources failed (${resolvedPath ?: requestedPath}): ${t.message}"
-            Log.e(TAG, err, t)
-            onError?.invoke(err)
+            Log.e(TAG, "gltfio loadResources failed for '$resolvedPath', switching to GLES3 fallback", t)
             runCatching { loader.destroyAsset(asset) }
+            activateGles3Fallback(resolvedPath)
             return
         }
 
         val entities = asset.entities
         if (entities.isEmpty()) {
-            val err = "GLB loaded 0 entities: '${resolvedPath ?: requestedPath}'"
-            Log.e(TAG, err)
-            onError?.invoke(err)
+            Log.e(TAG, "GLB loaded 0 entities for '$resolvedPath', switching to GLES3 fallback")
             runCatching { loader.destroyAsset(asset) }
+            activateGles3Fallback(resolvedPath)
             return
         }
 
         scn.addEntities(entities)
         val rm = eng.renderableManager
         val renderableCount = entities.count { rm.hasComponent(it) }
-        autoFitFirstPersonTransform(asset, targetLength = if (showcaseMode) 1.56f else 0.48f)
+        autoFitFirstPersonTransform(asset, targetLength = if (showcaseMode) 1.56f else 0.50f)
 
         val tm = eng.transformManager
         val parentInst = ensureTransformInstance(tm, weaponRootEntity)
@@ -906,15 +980,15 @@ class ArmaxFpsWeaponView(
         activeWeaponAsset = asset
         Log.i(
             TAG,
-            "LOADED 3D GLB '${resolvedPath ?: "FALLBACK_CUBE"}' | entities=${entities.size} | renderables=$renderableCount | backend=$backendLabel | showcase=$showcaseMode",
+            "LOADED 3D GLB '$resolvedPath' | entities=${entities.size} | renderables=$renderableCount | backend=$backendLabel | showcase=$showcaseMode",
         )
         onLoadStatus?.invoke(
             AssetLoadStatus(
-                resolvedPath = resolvedPath ?: "FALLBACK_DIAGNOSTIC_CUBE",
+                resolvedPath = resolvedPath,
                 entityCount = entities.size,
                 renderableCount = renderableCount,
                 backendName = backendLabel,
-                usedFallbackCube = usedFallbackCube,
+                usedFallbackCube = false,
             ),
         )
     }
@@ -994,6 +1068,7 @@ class ArmaxFpsWeaponView(
         val longest = max(ex, max(ey, ez)).coerceAtLeast(0.001f) * 2f
         val scale = targetLength / longest
 
+        // All sanitized models/clean_glb/*.glb are pre-oriented with barrel pointing forward along -Z and +Y up.
         val yawAlignDeg = when {
             ex > ez * 1.15f -> if (showcaseMode) 0f else 90f
             else -> if (showcaseMode) 90f else 0f
@@ -1077,6 +1152,8 @@ class ArmaxFpsWeaponView(
         if (isDestroyed) return
         isDestroyed = true
         stopLoop()
+        glesFallbackView?.release()
+        glesFallbackView = null
         runCatching { uiHelper.detach() }
         runCatching { displayHelper.detach() }
 

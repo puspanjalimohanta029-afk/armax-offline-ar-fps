@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -310,6 +311,7 @@ fun ArCombatScreen(
     val stationTracker = remember { QrStationTracker() }
     val stationQrReader = remember { MultiFormatReader() }
     var lastStationScanMs by remember { mutableLongStateOf(0L) }
+    var lastLightingSampleMs by remember { mutableLongStateOf(0L) }
 
     // Optic / Scope / Combat State
     var isAds by remember { mutableStateOf(false) }
@@ -1113,6 +1115,51 @@ fun ArCombatScreen(
                                         }
                                     }
                                 }
+                                val nowMs = SystemClock.uptimeMillis()
+                                if (nowMs - lastLightingSampleMs >= 500L) {
+                                    lastLightingSampleMs = nowMs
+                                    runCatching {
+                                        val yPlane = imageProxy.planes[0]
+                                        val uPlane = imageProxy.planes[1]
+                                        val vPlane = imageProxy.planes[2]
+                                        val yBuf = yPlane.buffer.duplicate()
+                                        val uBuf = uPlane.buffer.duplicate()
+                                        val vBuf = vPlane.buffer.duplicate()
+                                        val yLen = yBuf.remaining()
+                                        var ySum = 0L
+                                        var yCnt = 0L
+                                        val yStep = (yLen / 64).coerceAtLeast(1)
+                                        var yi = 0
+                                        while (yi < yLen) {
+                                            ySum += (yBuf.get(yi).toInt() and 0xFF)
+                                            yCnt++
+                                            yi += yStep
+                                        }
+                                        val uLen = uBuf.remaining()
+                                        val vLen = vBuf.remaining()
+                                        val uvStep = (minOf(uLen, vLen) / 32).coerceAtLeast(1)
+                                        var uSum = 0L
+                                        var vSum = 0L
+                                        var uvCnt = 0L
+                                        var ui = 0
+                                        while (ui < uLen && ui < vLen) {
+                                            uSum += (uBuf.get(ui).toInt() and 0xFF)
+                                            vSum += (vBuf.get(ui).toInt() and 0xFF)
+                                            uvCnt++
+                                            ui += uvStep
+                                        }
+                                        val avgY = if (yCnt > 0L) (ySum.toFloat() / yCnt) / 255f else 0.55f
+                                        val avgU = if (uvCnt > 0L) (uSum.toFloat() / uvCnt) - 128f else 0f
+                                        val avgV = if (uvCnt > 0L) (vSum.toFloat() / uvCnt) - 128f else 0f
+                                        // Warm/cool room bulb tint from YUV chroma
+                                        val rTint = (1.0f + (avgV / 128f) * 0.28f).coerceIn(0.75f, 1.15f)
+                                        val bTint = (1.0f + (avgU / 128f) * 0.28f).coerceIn(0.75f, 1.15f)
+                                        val gTint = (1.0f - ((avgU + avgV) / 256f) * 0.08f).coerceIn(0.84f, 1.08f)
+                                        fpsWeaponView?.post {
+                                            fpsWeaponView?.setEnvironmentalLighting(avgY, rTint, gTint, bTint)
+                                        }
+                                    }
+                                }
                                 poseHelper.analyzeFrame(
                                     imageProxy = imageProxy,
                                     thermalSaverEnabled = settings.oppoF11ThermalSaverEnabled,
@@ -1283,22 +1330,25 @@ fun ArCombatScreen(
             )
         }
 
-        // Visible diagnostic banner ONLY if Filament or GLB loading fails (zero silent failures)
-        engine3dError?.let { err ->
-            Text(
-                text = "3D ENGINE ERROR: $err",
-                color = Color.White,
-                fontFamily = ArmaxFonts.HudChakra,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 112.dp)
-                    .clip(ChamferedTacticalShape(4.dp))
-                    .background(Color(0xE6B71C1C))
-                    .border(1.dp, Color(0xFFFF8A80), ChamferedTacticalShape(4.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+        // Production screens never display giant red blocking error banners; optional debug pill only if enabled
+        if (settings.showDebugHudOverlay) {
+            engine3dError?.let { err ->
+                Text(
+                    text = err,
+                    color = Color(0xFFFFD54F),
+                    fontFamily = ArmaxFonts.HudChakra,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 112.dp)
+                        .clip(ChamferedTacticalShape(3.dp))
+                        .background(Color(0x99090907))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
 
         // 2. CUSTOM CANVAS AR OVERLAY: Hitboxes, Tapered Tracers, Sparks, Muzzle Flash, Optics, Hit-Markers, Heartbeat Vignette & Kill Flash

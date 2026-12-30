@@ -73,11 +73,11 @@ enum class KenneyPbrSkinPreset(
 }
 
 object KenneyAssetPaths {
-    const val DEFAULT_HERO_BLASTER_GLB = "models/kenney_blasters/Models/GLTF format/blasterB.glb"
+    const val DEFAULT_HERO_BLASTER_GLB = "models/clean_glb/assault_rifle.glb"
     const val DEFAULT_HERO_BLASTER_PNG = "models/kenney_blasters/Side/blasterB.png"
-    const val CLIP_GLB = "models/kenney_blasters/Models/GLTF format/clipA.glb"
-    const val TARGET_A_GLB = "models/kenney_blasters/Models/GLTF format/targetA.glb"
-    const val TARGET_B_GLB = "models/kenney_blasters/Models/GLTF format/targetB.glb"
-    const val BULLET_A_GLB = "models/kenney_blasters/Models/GLTF format/foamBulletA.glb"
-    const val BULLET_B_GLB = "models/kenney_blasters/Models/GLTF format/foamBulletB.glb"
+    const val CLIP_GLB = "models/clean_glb/kenney_clipa.glb"
+    const val TARGET_A_GLB = "models/clean_glb/kenney_targeta.glb"
+    const val TARGET_B_GLB = "models/clean_glb/kenney_targetb.glb"
+    const val BULLET_A_GLB = "models/clean_glb/kenney_foambulleta.glb"
+    const val BULLET_B_GLB = "models/clean_glb/kenney_foambulletb.glb"
 }

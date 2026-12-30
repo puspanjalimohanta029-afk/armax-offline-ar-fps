@@ -35,6 +35,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -303,23 +304,9 @@ fun BlasterShowcaseStage(
                 .padding(top = 6.dp, bottom = 10.dp),
         )
 
-        // Loud diagnostic pill ONLY if Filament or GLB loading fails (zero silent failures)
-        loadError?.let { err ->
-            Text(
-                text = "3D ERROR: $err",
-                color = Color.White,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 8.dp, vertical = 22.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xD9B71C1C))
-                    .border(1.dp, Color(0xFFFF8A80), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+        // Production screens never display giant red blocking error banners (GLES3 fallback handles errors seamlessly)
+        LaunchedEffect(loadError) {
+            loadError?.let { android.util.Log.w("ArmaxShowcase", it) }
         }
 
         // Minimal top edge provenance pill (never overlaps the centered 3D weapon)

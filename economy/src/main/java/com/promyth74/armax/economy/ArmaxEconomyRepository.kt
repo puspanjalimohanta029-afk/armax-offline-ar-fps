@@ -47,12 +47,22 @@ class ArmaxEconomyRepository(context: Context) {
     }
 
     suspend fun ensureSeeded() {
-        if (dao.getProfileOnce() == null) {
+        val currentProfile = dao.getProfileOnce()
+        if (currentProfile == null) {
             dao.upsertProfile(PlayerProfileEntity())
+        } else if (currentProfile.equippedBlasterId == "kb_n" || currentProfile.equippedBlasterId == "kb_b") {
+            dao.upsertProfile(
+                currentProfile.copy(
+                    equippedBlasterId = "ar_m416",
+                    equippedPrimaryId = "ar_m416",
+                    equippedSidearmId = if (currentProfile.equippedSidearmId == "kb_a") "pt_deagle" else currentProfile.equippedSidearmId,
+                ),
+            )
         }
-        val existingOwned = dao.getOwnedItemIdsOnce()
-        if (existingOwned.isEmpty()) {
-            val seedItems = DefaultEconomyCatalog.starterOwnedIds.map { id ->
+        val existingOwned = dao.getOwnedItemIdsOnce().toSet()
+        val missingStarter = DefaultEconomyCatalog.starterOwnedIds.filter { it !in existingOwned }
+        if (missingStarter.isNotEmpty()) {
+            val seedItems = missingStarter.map { id ->
                 OwnedItemEntity(itemId = id, category = "STARTER", rarity = SkinRarity.STANDARD.name)
             }
             dao.insertOwnedItems(seedItems)
