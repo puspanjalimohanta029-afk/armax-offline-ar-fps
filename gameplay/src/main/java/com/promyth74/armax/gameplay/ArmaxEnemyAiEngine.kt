@@ -417,7 +417,7 @@ class ArmaxEnemyAiEngine(
                     if (state == EnemyAiState.TELEGRAPHING) {
                         teleTimer += dt
                         // Subtle hover lock while charging red eye laser
-                        vy = sin(orbitAng * 3.0) * 0.2f
+                        vy = sin(orbitAng * 3.0f) * 0.2f
                         if (teleTimer >= TELEGRAPH_DURATION_SEC) {
                             shotsFired += raw.id
                             nextProjectiles += spawnProjectile(
