@@ -26,8 +26,8 @@ android {
         applicationId = "com.promyth74.armax"
         minSdk = 30
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.1.4"
+        versionCode = 8
+        versionName = "1.5.1"
 
         // Universal 64-bit + 32-bit compatibility (iQOO Z10x API 35 & OPPO F11 API 30)
         ndk {
@@ -109,15 +109,16 @@ android {
         )
     }
 
-    // Keep ML models, 3D glb/gltf assets, and SoundPool/BGM audio uncompressed for fast mmap loading.
+    // Keep ML models, 3D glb/gltf assets, native .so, and SoundPool/BGM audio uncompressed for fast mmap / 16 KB alignment.
     androidResources {
-        noCompress += listOf("task", "tflite", "glb", "gltf", "wav", "ogg", "mp3")
+        noCompress += listOf("task", "tflite", "glb", "gltf", "so", "wav", "ogg", "mp3")
     }
 
     // Android 15 (iQOO Z10x): 16 KB memory page alignment for native .so libraries.
     packaging {
         jniLibs {
             useLegacyPackaging = false
+            pickFirsts += listOf("lib/**/libc++_shared.so")
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

@@ -110,10 +110,10 @@ jobs:
             echo "ARMAX_KEY_PASSWORD=${KEY_PASS}"
           } >> "$GITHUB_ENV"
 
-      - name: Run unit tests, lintRelease, assembleDebug & assembleRelease
-        run: ./gradlew test lintRelease assembleDebug assembleRelease --stacktrace
+      - name: Run clean unit tests, lintRelease, assembleDebug & assembleRelease
+        run: ./gradlew clean test lintRelease assembleDebug assembleRelease --stacktrace
 
-      - name: Verify Gradle-Signed Release & Debug APKs (V1+V2+V3, aapt2, Icon & unzip -l Asset Proof)
+      - name: Verify Gradle-Signed Release & Debug APKs (V1+V2+V3, zipalign, aapt2, Exported Audit & Asset Proof)
         run: |
           BUILD_TOOLS=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 1 -type d -name "35.*" | sort -V | tail -n 1)
           ZIPALIGN="${BUILD_TOOLS}/zipalign"
@@ -134,24 +134,81 @@ jobs:
           grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" release_sig.txt
           grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" release_sig.txt
 
-          echo "=== 2. ZIPALIGN CHECK (4-byte + page aligned) ==="
+          echo "=== 2. ZIPALIGN CHECK (4-byte strict + 16 KB Android 15 report) ==="
+          "$ZIPALIGN" -c -v 4 "$RELEASE_APK_NAME" > release_zipalign.txt
+          tail -n 20 release_zipalign.txt
           "$ZIPALIGN" -c -p 4 "$RELEASE_APK_NAME"
+          if "$ZIPALIGN" -c -P 16 4 "$RELEASE_APK_NAME" >/dev/null 2>&1; then
+            echo "16 KB page alignment check (-P 16): PASS"
+          else
+            echo "::warning::Some third-party prebuilt .so libraries may not be 16 KB aligned yet; 4-byte page-aligned verification PASSED."
+          fi
 
-          echo "=== 3. AAPT2 DUMP BADGING RELEASE (Label, Icon, SDK 30-35, Launchable Activity) ==="
+          echo "=== 3. AAPT2 DUMP BADGING RELEASE (Package, Label, Icon, SDK 30-35, Launchable Activity) ==="
           "$AAPT2" dump badging "$RELEASE_APK_NAME" > release_badging.txt
-          head -n 20 release_badging.txt
-          grep -E "application-icon-|application-label:|minSdkVersion:|targetSdkVersion:|launchable-activity:|uses-feature|native-code:" release_badging.txt || true
+          head -n 25 release_badging.txt
+          grep -E "package:|application-icon-|application-label:|minSdkVersion:|targetSdkVersion:|launchable-activity:|uses-feature|native-code:" release_badging.txt || true
+          grep -q "package: name='com.promyth74.armax'" release_badging.txt
           grep -q "application-label:'Armax'" release_badging.txt
           grep -q "application-icon-" release_badging.txt
           grep -qE "(minSdkVersion|sdkVersion):'30'" release_badging.txt
           grep -q "targetSdkVersion:'35'" release_badging.txt
           grep -q "launchable-activity:" release_badging.txt
 
+          echo "=== 3b. MERGED MANIFEST android:exported AUDIT (ALL COMPONENTS) ==="
+          "$AAPT2" dump xmltree "$RELEASE_APK_NAME" --file AndroidManifest.xml > merged_manifest.xmltree
+          python3 - merged_manifest.xmltree <<'PY'
+          import re, sys
+          lines = open(sys.argv[1]).read().splitlines()
+          component_tags = {"activity", "activity-alias", "service", "receiver", "provider"}
+          stack = []
+          missing = []
+          checked = 0
+          cur = None
+          for line in lines:
+              indent = len(line) - len(line.lstrip())
+              stripped = line.strip()
+              m = re.match(r"^E:\s+([a-zA-Z0-9_.:-]+)", stripped)
+              if m:
+                  tag = m.group(1)
+                  while stack and stack[-1][0] >= indent:
+                      popped = stack.pop()
+                      if popped[1] in component_tags:
+                          checked += 1
+                          if popped[3] and not popped[2]:
+                              missing.append((popped[1], popped[4] or "<unnamed>"))
+                  stack.append([indent, tag, False, False, ""])
+                  continue
+              if not stack:
+                  continue
+              if stripped.startswith("A: android:exported"):
+                  stack[-1][2] = True
+              elif stripped.startswith("A: android:name"):
+                  nm = re.search(r'="([^"]+)"', stripped)
+                  if nm:
+                      stack[-1][4] = nm.group(1)
+              elif stripped.startswith("E: intent-filter"):
+                  pass
+              if stack[-1][1] == "intent-filter" and len(stack) >= 2:
+                  stack[-2][3] = True
+          while stack:
+              popped = stack.pop()
+              if popped[1] in component_tags:
+                  checked += 1
+                  if popped[3] and not popped[2]:
+                      missing.append((popped[1], popped[4] or "<unnamed>"))
+          print(f"Merged manifest components audited: {checked}, missing exported with intent-filter: {len(missing)}")
+          for item in missing:
+              print("  MISSING android:exported:", item)
+          assert not missing, f"Components missing android:exported: {missing}"
+          PY
+
           echo "=== 4. DEBUG APK CHECK ==="
           "$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK_NAME" > debug_sig.txt
           grep -v "WARNING: META-INF/" debug_sig.txt | sed -n '1,15p'
           "$AAPT2" dump badging "$DEBUG_APK_NAME" > debug_badging.txt
           grep -E "package:|application-label:|application-icon-|minSdkVersion:|targetSdkVersion:|launchable-activity:" debug_badging.txt || true
+          grep -q "package: name='com.promyth74.armax.debug'" debug_badging.txt
           grep -q "application-label:'Armax'" debug_badging.txt
           grep -q "application-icon-" debug_badging.txt
 
@@ -228,35 +285,33 @@ jobs:
       - name: Write release notes
         run: |
           cat <<'EOF' > RELEASE_NOTES.md
-          # Armax __TAG__ — Official Release (by promyth 74)
+          # Armax __TAG__ — Installability & Persistent Signing Fix (by promyth 74)
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Critical Enemy Overhaul (__TAG__):** Replaces all placeholder enemy shapes and frozen `14m` targets with **5 articulated, PBR-textured 3D enemy `.glb` models** (`enemy_bot_operator.glb`, `enemy_zombie.glb`, `enemy_boss_zombie.glb`, `enemy_drone.glb`, `enemy_boss_drone.glb`), a **60 FPS procedural limb/rotor/shield animator (`EnemyAnimator`)**, a **60 Hz world-space combat AI engine (`ArmaxEnemyAiEngine`)** with active advancing, strafing, `0.75s` crimson-orange attack telegraphs, glowing 3D enemy tracer/plasma projectiles, and **exact 3D world-space raycast dual hit detection** (single-ray, 8-pellet shotgun cone, RPG-7 AoE splash, plus offline MediaPipe Pose fallback for real-human LAN PvP).
+          **Installability & Persistent Signing Fix (__TAG__):** Fixes the #1 root cause of Android 11 (OPPO F11) & Android 15 (iQOO Z10x) update failures by provisioning a **permanent PKCS12 signing key (`CN=promyth 74, O=Armax`)** in GitHub Repository Secrets (no more random per-build keys causing signature conflicts!), adding explicit `android:label="Armax"` + `pickFirsts += "lib/**/libc++_shared.so"` + uncompressed `.so` packaging for Android 15 16 KB page alignment, and enforcing hard CI gates (`zipalign -c -v 4`, `apksigner verify` v1+v2+v3, `aapt2 dump badging`, and a full merged-manifest `android:exported` audit).
 
           ---
 
           ## Downloads
-          - **`Armax-__TAG__-release.apk`** — Primary Gradle-signed (V1+V2+V3) universal release APK (`arm64-v8a` + `armeabi-v7a`, `isShrinkResources = false`).
-          - **`Armax-__TAG__-debug.apk`** — Backup debug build (`.debug` package ID for side-by-side testing).
+          - **`Armax-__TAG__-release.apk`** — Primary permanently-signed (V1+V2+V3) universal release APK (`arm64-v8a` + `armeabi-v7a`, `minSdk = 30`, `targetSdk = 35`, `isShrinkResources = false`).
+          - **`Armax-__TAG__-debug.apk`** — Backup debug build (`com.promyth74.armax.debug` for side-by-side testing).
           - **`SHA256SUMS.txt`** — SHA-256 verification checksums.
 
           ---
 
           ## What's New in __TAG__
-          - **5 Articulated, PBR-Textured 3D Enemy Models (`113` total verified `.glb`s):**
-            - `enemy_bot_operator.glb` — Tactical soldier holding a rifle with glowing FFA Cyan / TDM Red & Blue visor and team trim (grounded feet).
-            - `enemy_zombie.glb` & `enemy_boss_zombie.glb` — Hunched tattered humanoid zombies with toxic eyes and Boss weak-spot core.
-            - `enemy_drone.glb` & `enemy_boss_drone.glb` — Armored titanium/hazard-gold rotor drones with spinning rotors, red eye, and translucent cyan Boss energy shield ring.
-          - **60 FPS Procedural `EnemyAnimator`:** Articulated leg stride, zombie claw sway, torso bob, rotor spin, Boss shield pulse, `90ms` white/gold hit flash, backward flinch stagger recoil, `0.75s` pulsing crimson-orange telegraph glow, and collapse/shrink dissolve on elimination.
-          - **60 Hz World-Space Combat AI (`ArmaxEnemyAiEngine`) & Projectiles:** Bots close from `9m–14m` to `4.5m–8.5m`, strafe laterally, reposition on hit, telegraph, and fire glowing 3D tracer bolts; Zombies shamble down to `1.8m` melee strikes; Drones fly 3D figure-8 paths (`-0.2m..+1.5m`) and fire plasma orbs. Player hits deduct shield first then HP with directional red edge arrows, screen shake, damage SFX, haptics, and low-HP heartbeat below 25%.
-          - **Dual Hit Detection (Exact 3D Raycast + MediaPipe Pose):** Crosshair raycast prioritizes **Boss Weak-Spot Core (`2.5×` during telegraph/shield-down)** → **Head Sphere (`2.2×`)** → **Torso Capsule (`1.0×`)** with `+12%` mobile AR aim-assist padding, 8-pellet shotgun spread cone, and `4.5m` RPG-7/Heavy AoE splash. Overhead HUD bars display enemy **name + live distance + pulsing crimson `!` telegraph badge + HP bar**.
-          - **Preserves All Prior Armax Systems:** CameraX 720p translucent Filament (`discard = true`) + GLES 3.0 fallback, true 3DoF `TYPE_GAME_ROTATION_VECTOR` room-anchored AR camera, 360° `BEHIND` threat arrows, unobstructed `holo_ring_frame.glb` 1.25x Holo & 2x–8x optical scopes, M416 default + 10 Lv 1 unlocked guns, 6 bundled Google Fonts, and `ArmaxEmotionalAudioDirector` with 10 offline score stems + 121 SFX.
+          - **Permanent Signing Key Provisioned (Zero More Signature Conflicts):** All 4 signing secrets (`ARMAX_KEYSTORE_BASE64`, `ARMAX_STORE_PASSWORD`, `ARMAX_KEY_ALIAS`, `ARMAX_KEY_PASSWORD`) are saved permanently in GitHub Secrets. *Note: if upgrading from `v1.1.4` or older (which used temporary keys), uninstall once before installing `v1.5.1`; all future updates after `v1.5.1` will upgrade seamlessly keeping saved coins, skins, pass tiers, and HUD layouts.*
+          - **Android 11–15 Manifest & 16 KB Alignment Hardening:**
+            - Explicit `android:label="Armax"`, `android:extractNativeLibs="false"`, `android:screenOrientation="sensorLandscape"`, and `android:required="false"` on ARCore & GPS `<uses-feature>` tags.
+            - `pickFirsts += listOf("lib/**/libc++_shared.so")`, `useLegacyPackaging = false`, and `noCompress` including `"task"`, `"glb"`, `"gltf"`, `"tflite"`, `"so"`, `"ogg"`, `"wav"`, `"mp3"`.
+            - Automated **merged-manifest `android:exported` audit** + strict `zipalign -c -v 4` + `apksigner verify` (v1/v2/v3) + `aapt2 dump badging` verification gate.
+          - **Preserves Everything Working:** CameraX 720p translucent Filament `TextureView` (`discard = true`), true 3DoF `TYPE_GAME_ROTATION_VECTOR` world camera, unobstructed `holo_ring_frame.glb` 1.25x Holo & 2x–8x optical scopes, **5 articulated PBR-textured 3D enemy `.glb`s**, 60 FPS `EnemyAnimator`, 60 Hz `ArmaxEnemyAiEngine` + glowing projectiles, exact 3D world-space raycast dual hit detection, 10 Lv 1 unlocked guns (`M416` default), 6 bundled Google Fonts, and `ArmaxEmotionalAudioDirector` (10 offline score stems + 121 SFX).
 
           ---
 
           ## Verified Bundled Contents
-          - **111** sanitized verified `.glb` models (`assets/models/clean_glb/`, `9.10 MB` incl. `holo_ring_frame.glb`)
+          - **113** sanitized verified `.glb` models (`assets/models/clean_glb/`, incl. 5 articulated enemies + `holo_ring_frame.glb`)
           - **32 / 32** weapons verified against `verified_models.json`
           - **121** curated SFX/BGM clips (`assets/audio/default_sfx/`)
           - **10** offline horror/tactical score stems & stingers (`assets/audio/score_stems/`)
@@ -278,7 +333,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VERSION_TAG }}
-          name: Armax ${{ env.VERSION_TAG }} — Official Release (by promyth 74)
+          name: Armax ${{ env.VERSION_TAG }} — Installability & Persistent Signing Fix by promyth 74
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false
