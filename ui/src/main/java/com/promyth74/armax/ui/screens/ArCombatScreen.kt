@@ -96,6 +96,8 @@ import com.promyth74.armax.core.SquadSizeMode
 import com.promyth74.armax.core.TeamColor
 import com.promyth74.armax.core.WeaponModelAsset
 import com.promyth74.armax.economy.MatchRewardSummary
+import com.promyth74.armax.gameplay.ActiveWorldEnemy
+import com.promyth74.armax.gameplay.ArmaxEnemyAiEngine
 import com.promyth74.armax.gameplay.BrLootCatalog
 import com.promyth74.armax.gameplay.BrLootItem
 import com.promyth74.armax.gameplay.BrSafeZoneEngine
@@ -103,6 +105,9 @@ import com.promyth74.armax.gameplay.CancelHealReason
 import com.promyth74.armax.gameplay.CombatRules
 import com.promyth74.armax.gameplay.CombatantVitals
 import com.promyth74.armax.gameplay.DroneWaveEngine
+import com.promyth74.armax.gameplay.EnemyArchetype
+import com.promyth74.armax.gameplay.EnemyHitZone
+import com.promyth74.armax.gameplay.EnemyProjectile
 import com.promyth74.armax.gameplay.HealingCastState
 import com.promyth74.armax.gameplay.HealingItem
 import com.promyth74.armax.gameplay.LeaderboardEntry
@@ -285,10 +290,23 @@ fun ArCombatScreen(
     var activeLootDrop by remember { mutableStateOf<BrLootItem?>(null) }
     var reserveAmmo by remember { mutableIntStateOf(equippedWeapon.magazineSize * 4) }
 
-    // PvE Drone / Zombie Waves State
+    // Active 3D World-Space AI Enemies (Bots for FFA/TDM/BR, Drones, Zombies) & Projectiles
     var currentWave by remember { mutableIntStateOf(1) }
-    var activeDrones by remember { mutableStateOf(if (mode == GameMode.SOLO_DRONES) DroneWaveEngine.spawnWave(1) else emptyList()) }
-    var activeZombies by remember { mutableStateOf(if (mode == GameMode.ZOMBIE_WAVE) ZombieWaveEngine.spawnWave(1) else emptyList()) }
+    val enemyAiEngine = remember { ArmaxEnemyAiEngine() }
+    val spawnInitialEnemies: () -> List<ActiveWorldEnemy> = remember(mode) {
+        {
+            when (mode) {
+                GameMode.SOLO_DRONES -> enemyAiEngine.spawnDroneWave(1)
+                GameMode.ZOMBIE_WAVE -> enemyAiEngine.spawnZombieWave(1)
+                GameMode.LAN_TDM -> enemyAiEngine.spawnBotSquad(count = 4, teamMode = true)
+                else -> enemyAiEngine.spawnBotSquad(count = 5, teamMode = false)
+            }
+        }
+    }
+    var worldEnemies by remember { mutableStateOf(spawnInitialEnemies()) }
+    var enemyProjectiles by remember { mutableStateOf<List<EnemyProjectile>>(emptyList()) }
+    val rayOriginBuf = remember { FloatArray(3) }
+    val rayDirBuf = remember { FloatArray(3) }
 
     // Match Result & Room DB Rewards
     var matchEnded by remember { mutableStateOf(false) }
@@ -562,9 +580,11 @@ fun ArCombatScreen(
             "heal" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.HEAL_MEDKIT)
             "revive" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.REVIVE_RECALL)
             "boss" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.BOSS_WARNING)
-            "qr" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.EXPLOSION.let {
-                com.promyth74.armax.core.AudioEventType.UI_TAP
-            })
+            "damage" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.DAMAGE_TAKEN)
+            "telegraph" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.DRONE_HUM)
+            "explosion" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.EXPLOSION)
+            "zombie" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.ZOMBIE_GROWL)
+            "qr" -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.UI_TAP)
             else -> audioDirector.playEvent(com.promyth74.armax.core.AudioEventType.UI_TAP)
         }
     }
@@ -600,10 +620,11 @@ fun ArCombatScreen(
                 val nearestRadarEnemy = radarBlips
                     .filter { it.type == com.promyth74.armax.radar.RadarBlipType.ENEMY }
                     .minOfOrNull { it.distanceMeters } ?: 999f
+                val nearestAiDist = worldEnemies.filter { it.isAlive }.minOfOrNull { it.distanceMeters } ?: 999f
                 val nearestPoseDist = activeBounds?.estimatedDistanceMeters ?: 999f
-                val nearestEnemyDist = minOf(nearestRadarEnemy, nearestPoseDist)
-                val bossOrHorde = activeDrones.any { it.isBoss && !it.isDefeated } ||
-                    activeZombies.count { !it.isDefeated } >= 4
+                val nearestEnemyDist = minOf(nearestRadarEnemy, nearestPoseDist, nearestAiDist)
+                val bossOrHorde = worldEnemies.any { it.isBoss && it.isAlive } ||
+                    (mode == GameMode.ZOMBIE_WAVE && worldEnemies.count { it.isAlive } >= 4)
 
                 audioDirector.updateCombatTelemetry(
                     com.promyth74.armax.core.CombatAudioTelemetry(
@@ -716,40 +737,94 @@ fun ArCombatScreen(
                 }
             }
 
-            // Orbiting Drone movement & laser telegraph charge
-            if (mode == GameMode.SOLO_DRONES && activeDrones.isNotEmpty()) {
-                activeDrones = activeDrones.map { d ->
-                    if (d.isDefeated) d
-                    else {
-                        val nextAz = (d.orbitAzimuthDeg + (if (d.isBoss) 8f else 18f)) % 360f
-                        val nextProg = if (d.telegraphCharging) (d.telegraphProgress + 0.34f) else 0f
-                        if (nextProg >= 1f) {
-                            d.copy(orbitAzimuthDeg = nextAz, telegraphCharging = false, telegraphProgress = 0f)
-                        } else {
-                            d.copy(
-                                orbitAzimuthDeg = nextAz,
-                                telegraphCharging = d.telegraphCharging || ((nextAz.toInt() % 90) < 15),
-                                telegraphProgress = nextProg,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Advancing Zombie horde movement in WORLD SPACE (stops/attacks at 1.8m, never teleports with phone rotation!)
-            if (mode == GameMode.ZOMBIE_WAVE && activeZombies.isNotEmpty()) {
-                activeZombies = activeZombies.map { z ->
-                    if (z.isDefeated) z
-                    else z.copy(distanceMeters = (z.distanceMeters - z.speedMps).coerceAtLeast(1.8f))
-                }
-            }
-
             if (matchSecondsLeft == 0) {
                 val won = when (mode) {
                     GameMode.LAN_TDM -> redScore >= blueScore
                     else -> kills > 0
                 }
                 finishMatch(won, if (won) 1 else 2)
+            }
+        }
+    }
+
+    // 60 Hz World-Space Combat AI, Attack Telegraphs, Projectiles & Player Damage Loop
+    LaunchedEffect(matchEnded, mode) {
+        if (!matchEnded) {
+            var lastAiMs = SystemClock.uptimeMillis()
+            val targetBotCount = if (mode == GameMode.LAN_TDM) 4 else 5
+            while (!matchEnded) {
+                delay(16L)
+                val nowMs = SystemClock.uptimeMillis()
+                val dtSec = ((nowMs - lastAiMs) / 1000f).coerceIn(0.008f, 0.05f)
+                lastAiMs = nowMs
+
+                if (vitals.isEliminated) continue
+
+                val tickOut = enemyAiEngine.tick(worldEnemies, enemyProjectiles, dtSec)
+                var nextEnemies = tickOut.enemies
+                enemyProjectiles = tickOut.projectiles
+
+                if (tickOut.telegraphStartedIds.isNotEmpty()) {
+                    val hasZ = nextEnemies.any { it.id in tickOut.telegraphStartedIds && (it.archetype == EnemyArchetype.ZOMBIE || it.archetype == EnemyArchetype.BOSS_ZOMBIE) }
+                    playSfx(if (hasZ) "zombie" else "telegraph")
+                }
+
+                if (tickOut.playerHits.isNotEmpty() && !vitals.isDbno) {
+                    val camYaw = fpsWeaponView?.getWorldCameraYawDeg() ?: 0f
+                    tickOut.playerHits.forEach { hit ->
+                        vitals = CombatRules.applyDamage(
+                            current = vitals,
+                            rawDamage = hit.damage,
+                            nowMs = nowMs,
+                            hitStunEnabled = false,
+                            supportsDbno = squadMode != SquadSizeMode.SOLO,
+                        )
+                        val atkWorldDeg = enemyAiEngine.attackerAngleDeg(hit.attackerWorldX, hit.attackerWorldZ)
+                        val relDeg = ((atkWorldDeg - camYaw + 540f) % 360f) - 180f
+                        damageArrows += DamageIndicator(nowMs + hit.attackerId.hashCode(), relDeg, nowMs)
+                        screenShakeX = (if ((nowMs % 2L) == 0L) 1f else -1f) * 11f
+                        screenShakeY = 9f
+                        playSfx("damage")
+                        hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
+                    }
+                }
+
+                // Replenish bots in FFA/TDM/BR or advance waves in Solo Drones / Zombie Horde
+                when (mode) {
+                    GameMode.SOLO_DRONES -> {
+                        if (nextEnemies.isEmpty()) {
+                            currentWave += 1
+                            nextEnemies = enemyAiEngine.spawnDroneWave(currentWave)
+                            if (currentWave % 5 == 0) playSfx("boss")
+                            activePingBanner = if (currentWave % 5 == 0) {
+                                "WARNING: ARMORED BOSS DRONE — WAVE $currentWave!"
+                            } else {
+                                "DRONE WAVE $currentWave INCOMING!"
+                            }
+                        }
+                    }
+                    GameMode.ZOMBIE_WAVE -> {
+                        if (nextEnemies.isEmpty()) {
+                            currentWave += 1
+                            reserveAmmo += equippedWeapon.magazineSize * ZombieWaveEngine.waveAmmoRefillMultiplier(currentWave)
+                            ammoInMag = equippedWeapon.magazineSize
+                            nextEnemies = enemyAiEngine.spawnZombieWave(currentWave)
+                            playSfx("zombie")
+                            activePingBanner = "WAVE $currentWave · AMMO REFILLED!"
+                        }
+                    }
+                    else -> {
+                        val aliveOrDying = nextEnemies.size
+                        if (aliveOrDying < targetBotCount) {
+                            val missing = targetBotCount - aliveOrDying
+                            val extra = (0 until missing).map {
+                                enemyAiEngine.spawnSingleBot(teamIndex = if (mode == GameMode.LAN_TDM) 2 else 0)
+                            }
+                            nextEnemies = nextEnemies + extra
+                        }
+                    }
+                }
+                worldEnemies = nextEnemies
             }
         }
     }
@@ -915,73 +990,127 @@ fun ArCombatScreen(
                     playSfx("kill")
                 }
 
-                // PvE Mode direct wave target hit checks (Drones & Zombies)
-                if (mode == GameMode.SOLO_DRONES && activeDrones.any { !it.isDefeated }) {
-                    val targetIdx = activeDrones.indexOfFirst { !it.isDefeated }
-                    val hitDrone = activeDrones[targetIdx]
-                    val isCore = isAds // ADS aims precisely at weak-spot core (2.0x)
-                    val updatedDrone = DroneWaveEngine.applyHit(hitDrone, equippedWeapon.baseDamage, isCore)
-                    val dealt = if (isCore) equippedWeapon.baseDamage * 2 else equippedWeapon.baseDamage
-                    damageDealt += dealt
-                    hitMarkerZone = if (isCore) HitZone.HEADSHOT else HitZone.TORSO
-                    hitMarkerTimerMs = now + 260L
-                    spawnImpactSparks(if (isCore) Color(0xFFFFDE40) else tracerColor)
-                    if (isCore) {
-                        hapticsEngine.triggerHeadshotDoublePulse(settings.vibrationEnabled, settings.vibrationIntensity)
-                    } else {
-                        hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
-                    }
-                    playSfx(if (isCore) "headshot" else "hit")
-                    floatingDamages += FloatingDamage(now + 10, if (isCore) "HEADSHOT! -$dealt" else "-$dealt", if (isCore) palette.secondaryAccent else palette.hitmarker, 0.50f, 0.40f, now)
-                    activeDrones = activeDrones.toMutableList().also { it[targetIdx] = updatedDrone }
-                    if (updatedDrone.isDefeated) {
-                        kills += 1
-                        if (isCore) headshots += 1
-                        val victimLbl = if (updatedDrone.isBoss) "BOSS DRONE W$currentWave" else "DRONE W$currentWave"
-                        triggerElimJuice(victimLbl, isCore, "EMP CORE ELIMINATION · PROMYTH 74")
-                        if (updatedDrone.isBoss) triggerHighlightClip("BOSS_DRONE_W$currentWave")
-                        killFeed.add(0, "YOU [EMP] $victimLbl")
-                        if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
-                        if (activeDrones.all { it.isDefeated }) {
-                            currentWave += 1
-                            activeDrones = DroneWaveEngine.spawnWave(currentWave)
-                            if (currentWave % 5 == 0) playSfx("boss")
-                            activePingBanner = if (currentWave % 5 == 0) "WARNING: ARMORED BOSS DRONE — WAVE $currentWave!" else "DRONE WAVE $currentWave INCOMING!"
+                // Dual Hit Detection Step 1: EXACT 3D WORLD-SPACE RAYCAST through active crosshair
+                val viewRef = fpsWeaponView
+                var virtualEnemyHit = false
+                if (viewRef != null && worldEnemies.any { it.isAlive }) {
+                    viewRef.getWorldCameraRay(rayOriginBuf, rayDirBuf)
+                    val ox = rayOriginBuf[0]; val oy = rayOriginBuf[1]; val oz = rayOriginBuf[2]
+                    val dx = rayDirBuf[0]; val dy = rayDirBuf[1]; val dz = rayDirBuf[2]
+                    val catUp = equippedWeapon.category.uppercase()
+
+                    fun registerEnemyDamage(enemyBefore: ActiveWorldEnemy, dealt: Int, zone: EnemyHitZone, hitIdOffset: Long) {
+                        val isCrit = zone == EnemyHitZone.HEAD || zone == EnemyHitZone.WEAK_SPOT
+                        val updated = enemyAiEngine.applyDamageToEnemy(enemyBefore, dealt, interruptTelegraph = true)
+                        worldEnemies = worldEnemies.map { if (it.id == enemyBefore.id) updated else it }
+                        damageDealt += dealt
+                        hitMarkerZone = if (isCrit) HitZone.HEADSHOT else HitZone.TORSO
+                        hitMarkerTimerMs = now + 260L
+                        spawnImpactSparks(if (isCrit) Color(0xFFFFDE40) else tracerColor)
+                        if (isCrit) {
+                            hapticsEngine.triggerHeadshotDoublePulse(settings.vibrationEnabled, settings.vibrationIntensity)
+                        } else {
+                            hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
+                        }
+                        playSfx(if (isCrit) "headshot" else "hit")
+                        floatingDamages += FloatingDamage(
+                            id = now + hitIdOffset,
+                            text = if (isCrit) "${zone.label} -$dealt" else "-$dealt",
+                            color = if (isCrit) palette.headshot else palette.hitmarker,
+                            startX = 0.50f + ((hitIdOffset % 5L) - 2L) * 0.014f,
+                            startY = 0.40f,
+                            createdMs = now,
+                        )
+                        if (!updated.isAlive) {
+                            kills += 1
+                            if (isCrit) headshots += 1
+                            if (mode == GameMode.LAN_TDM) {
+                                if (settings.myTeamColor == TeamColor.BLUE) blueScore += 1 else redScore += 1
+                            }
+                            activeTagCard = TagCardEvent(
+                                attackerCallsign = settings.callsign,
+                                victimCallsign = updated.name,
+                                weaponName = equippedWeapon.displayName,
+                                tagCardTitle = "ARMAX · PROMYTH 74",
+                                isHeadshot = isCrit,
+                            )
+                            val tagSub = when {
+                                updated.isBoss -> "BOSS ELIMINATED · PROMYTH 74"
+                                mode == GameMode.ZOMBIE_WAVE -> "HORDE WAVE $currentWave · PROMYTH 74"
+                                mode == GameMode.SOLO_DRONES -> "EMP CORE ELIMINATION · PROMYTH 74"
+                                else -> "ARMAX TAG CARD · PROMYTH 74"
+                            }
+                            triggerElimJuice(updated.name, isCrit, tagSub)
+                            if (updated.isBoss || isCrit) {
+                                triggerHighlightClip(if (updated.isBoss) "BOSS_KILL" else "HEADSHOT_KILL")
+                            }
+                            killFeed.add(0, "YOU [${if (isCrit) "HS" else "KILL"}] ${updated.name} · ${dealt}")
+                            if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
+                            if (mode == GameMode.FREE_FOR_ALL && kills >= settings.ffaKillTarget) {
+                                finishMatch(true, 1)
+                            }
                         }
                     }
-                } else if (mode == GameMode.ZOMBIE_WAVE && activeZombies.any { !it.isDefeated }) {
-                    val targetIdx = activeZombies.indexOfFirst { !it.isDefeated }
-                    val hitZ = activeZombies[targetIdx]
-                    val isHs = isAds
-                    val updatedZ = ZombieWaveEngine.applyHit(hitZ, equippedWeapon.baseDamage, isHs)
-                    val dealt = if (isHs) (equippedWeapon.baseDamage * ZombieWaveEngine.HEADSHOT_MULTIPLIER).roundToInt() else equippedWeapon.baseDamage
-                    damageDealt += dealt
-                    hitMarkerZone = if (isHs) HitZone.HEADSHOT else HitZone.TORSO
-                    hitMarkerTimerMs = now + 260L
-                    spawnImpactSparks(if (isHs) Color(0xFFE53935) else Color(0xFFFFDE40))
-                    if (isHs) {
-                        hapticsEngine.triggerHeadshotDoublePulse(settings.vibrationEnabled, settings.vibrationIntensity)
-                    } else {
-                        hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
-                    }
-                    playSfx(if (isHs) "headshot" else "hit")
-                    floatingDamages += FloatingDamage(now + 11, if (isHs) "HEADSHOT! -$dealt" else "-$dealt", if (isHs) palette.headshot else palette.hitmarker, 0.50f, 0.40f, now)
-                    activeZombies = activeZombies.toMutableList().also { it[targetIdx] = updatedZ }
-                    if (updatedZ.isDefeated) {
-                        kills += 1
-                        if (isHs) headshots += 1
-                        triggerElimJuice(updatedZ.name.uppercase(), isHs, "HORDE WAVE $currentWave · PROMYTH 74")
-                        killFeed.add(0, "YOU [${if (isHs) "HS" else "KILL"}] ${updatedZ.name}")
-                        if (killFeed.size > 3) killFeed.removeAt(killFeed.lastIndex)
-                        if (activeZombies.all { it.isDefeated }) {
-                            currentWave += 1
-                            reserveAmmo += equippedWeapon.magazineSize * ZombieWaveEngine.waveAmmoRefillMultiplier(currentWave)
-                            ammoInMag = equippedWeapon.magazineSize
-                            activeZombies = ZombieWaveEngine.spawnWave(currentWave)
-                            activePingBanner = "WAVE $currentWave · AMMO REFILLED!"
+
+                    when {
+                        catUp == "HEAVY" -> {
+                            val direct = enemyAiEngine.raycastShot(worldEnemies, ox, oy, oz, dx, dy, dz)
+                            val blastX = direct?.hitX ?: (ox + dx * 9f)
+                            val blastY = direct?.hitY ?: (oy + dy * 9f)
+                            val blastZ = direct?.hitZ ?: (oz + dz * 9f)
+                            playSfx("explosion")
+                            val (afterAoe, damagedList) = enemyAiEngine.applyAoeSplash(
+                                enemies = worldEnemies,
+                                centerX = blastX,
+                                centerY = blastY,
+                                centerZ = blastZ,
+                                radiusMeters = 4.5f,
+                                maxDamage = (equippedWeapon.baseDamage * 1.4f).roundToInt(),
+                            )
+                            if (damagedList.isNotEmpty()) {
+                                virtualEnemyHit = true
+                                spawnImpactSparks(Color(0xFFFF8F00), count = 14)
+                                damagedList.forEachIndexed { idx, (afterEnemy, dmg) ->
+                                    val before = worldEnemies.firstOrNull { it.id == afterEnemy.id } ?: return@forEachIndexed
+                                    registerEnemyDamage(before, dmg, if (direct?.enemyId == before.id) direct.zone else EnemyHitZone.BODY, 20L + idx)
+                                }
+                            }
+                        }
+                        catUp == "SHOTGUN" -> {
+                            val pellets = enemyAiEngine.raycastShotgunCone(
+                                enemies = worldEnemies,
+                                ox = ox, oy = oy, oz = oz,
+                                fwdX = dx, fwdY = dy, fwdZ = dz,
+                                pelletCount = 8,
+                                spreadDeg = if (isAds) 3.4f else 5.8f,
+                            )
+                            if (pellets.isNotEmpty()) {
+                                virtualEnemyHit = true
+                                val dmgPerPellet = (equippedWeapon.baseDamage / 4f).roundToInt().coerceAtLeast(8)
+                                pellets.groupBy { it.enemyId }.values.forEachIndexed { idx, group ->
+                                    val best = group.maxByOrNull { it.zone.multiplier } ?: return@forEachIndexed
+                                    val target = worldEnemies.firstOrNull { it.id == best.enemyId } ?: return@forEachIndexed
+                                    val totalDmg = (dmgPerPellet * group.size * best.zone.multiplier).roundToInt()
+                                    registerEnemyDamage(target, totalDmg, best.zone, 30L + idx)
+                                }
+                            }
+                        }
+                        else -> {
+                            val hit = enemyAiEngine.raycastShot(worldEnemies, ox, oy, oz, dx, dy, dz)
+                            if (hit != null) {
+                                val target = worldEnemies.firstOrNull { it.id == hit.enemyId }
+                                if (target != null) {
+                                    virtualEnemyHit = true
+                                    val dmg = (equippedWeapon.baseDamage * hit.zone.multiplier).roundToInt()
+                                    registerEnemyDamage(target, dmg, hit.zone, 10L)
+                                }
+                            }
                         }
                     }
-                } else {
+                }
+
+                // Dual Hit Detection Step 2: Offline MediaPipe Pose fallback for real-human LAN PvP
+                if (!virtualEnemyHit) {
                     val landmarksToEval = latestPose?.landmarks?.takeIf { it.isNotEmpty() }
                         ?: if (simTargetEnabled) simPose else emptyList()
 
@@ -1220,75 +1349,86 @@ fun ArCombatScreen(
         val customZombieGlb = settings.customModels[com.promyth74.armax.core.CustomModelSlot.ZOMBIE.name]?.filePath
         val customDroneGlb = settings.customModels[com.promyth74.armax.core.CustomModelSlot.DRONE.name]?.filePath
 
-        // Anchor EVERY enemy, drone, zombie, crate & tower in FIXED 3D WORLD SPACE around (0, 0, 0)!
+        // Anchor EVERY live AI enemy (Bot Operator, Drone, Zombie), projectile & BR prop in FIXED 3D WORLD SPACE!
         // Turning the phone 90° right swings an enemy at 0° cleanly off the left edge of the screen.
-        val liveWorldObjects = remember(mode, activeDrones, activeZombies, customZombieGlb, customDroneGlb) {
-            when (mode) {
-                GameMode.SOLO_DRONES -> activeDrones.mapIndexed { idx, d ->
-                    val rad = Math.toRadians(d.orbitAzimuthDeg.toDouble())
-                    val dist = d.distanceMeters.coerceIn(5.0f, 14.0f)
-                    val wx = (sin(rad) * dist).toFloat()
-                    val wz = (-cos(rad) * dist).toFloat()
-                    val wy = 0.25f + (idx % 3) * 0.55f + (if (d.isBoss) 0.35f else 0f)
-                    com.promyth74.armax.render.RenderWorldObject(
-                        id = d.id,
-                        kind = com.promyth74.armax.render.WorldEntityKind.DRONE,
-                        worldX = wx,
-                        worldY = wy,
-                        worldZ = wz,
-                        distanceMeters = dist,
-                        headHeightOffset = if (d.isBoss) 1.15f else 0.78f,
-                        hpFraction = (d.hp.toFloat() / d.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f),
-                        isDefeated = d.isDefeated,
-                        isBoss = d.isBoss,
-                        customGlbPath = customDroneGlb,
-                    )
+        val liveWorldObjects = remember(mode, worldEnemies, customZombieGlb, customDroneGlb) {
+            val enemyNodes = worldEnemies.map { e ->
+                val kind = when (e.archetype) {
+                    EnemyArchetype.BOT_OPERATOR -> com.promyth74.armax.render.WorldEntityKind.BOT_OPERATOR
+                    EnemyArchetype.ZOMBIE, EnemyArchetype.BOSS_ZOMBIE -> com.promyth74.armax.render.WorldEntityKind.ZOMBIE
+                    EnemyArchetype.DRONE, EnemyArchetype.BOSS_DRONE -> com.promyth74.armax.render.WorldEntityKind.DRONE
                 }
-                GameMode.ZOMBIE_WAVE -> activeZombies.map { z ->
-                    val rad = Math.toRadians(z.azimuthDeg.toDouble())
-                    val dist = z.distanceMeters.coerceIn(1.8f, 14.0f)
-                    val wx = (sin(rad) * dist).toFloat()
-                    val wz = (-cos(rad) * dist).toFloat()
-                    com.promyth74.armax.render.RenderWorldObject(
-                        id = z.id,
-                        kind = com.promyth74.armax.render.WorldEntityKind.ZOMBIE,
-                        worldX = wx,
-                        worldY = -1.2f,
-                        worldZ = wz,
-                        distanceMeters = dist,
-                        headHeightOffset = 1.25f,
-                        hpFraction = (z.hp.toFloat() / z.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f),
-                        isDefeated = z.isDefeated,
-                        customGlbPath = customZombieGlb,
-                    )
+                val headOffset = when (e.archetype) {
+                    EnemyArchetype.BOT_OPERATOR -> 1.98f
+                    EnemyArchetype.ZOMBIE -> 1.96f
+                    EnemyArchetype.BOSS_ZOMBIE -> 2.38f
+                    EnemyArchetype.DRONE -> 0.56f
+                    EnemyArchetype.BOSS_DRONE -> 0.88f
                 }
-                else -> com.promyth74.armax.render.ArCoreBridge.starterWorldEntities.map { ent ->
-                    val rad = Math.toRadians(ent.worldAzimuthDeg.toDouble())
-                    val dist = ent.distanceMeters.coerceIn(5.0f, 14.0f)
-                    val wx = (sin(rad) * dist).toFloat()
-                    val wz = (-cos(rad) * dist).toFloat()
-                    val wy = when (ent.kind) {
-                        com.promyth74.armax.render.WorldEntityKind.DRONE -> 0.85f
-                        com.promyth74.armax.render.WorldEntityKind.ZOMBIE -> -1.2f
-                        com.promyth74.armax.render.WorldEntityKind.SUPPLY_CRATE -> -1.1f
-                        com.promyth74.armax.render.WorldEntityKind.RECALL_TOWER -> -0.6f
-                    }
+                com.promyth74.armax.render.RenderWorldObject(
+                    id = e.id,
+                    kind = kind,
+                    worldX = e.worldX,
+                    worldY = e.worldY,
+                    worldZ = e.worldZ,
+                    distanceMeters = e.distanceMeters,
+                    headHeightOffset = headOffset,
+                    hpFraction = e.hpFraction,
+                    isHitFlashing = e.hitFlashTimerSec > 0f,
+                    isDefeated = !e.isAlive,
+                    isBoss = e.isBoss,
+                    customGlbPath = when (kind) {
+                        com.promyth74.armax.render.WorldEntityKind.ZOMBIE -> customZombieGlb
+                        com.promyth74.armax.render.WorldEntityKind.DRONE -> customDroneGlb
+                        else -> null
+                    },
+                    name = e.name,
+                    teamIndex = e.teamIndex,
+                    walkPhaseRad = e.walkPhaseRad,
+                    isTelegraphing = e.isTelegraphing,
+                    isStaggered = e.staggerTimerSec > 0f,
+                    deathProgress = (e.deathTimerSec / ArmaxEnemyAiEngine.DEATH_DURATION_SEC).coerceIn(0f, 1f),
+                    shieldUp = e.shieldUp,
+                )
+            }
+            if (mode == GameMode.BATTLE_ROYALE) {
+                enemyNodes + listOf(
                     com.promyth74.armax.render.RenderWorldObject(
-                        id = ent.id,
-                        kind = ent.kind,
-                        worldX = wx,
-                        worldY = wy,
-                        worldZ = wz,
-                        distanceMeters = dist,
-                        headHeightOffset = if (ent.kind == com.promyth74.armax.render.WorldEntityKind.RECALL_TOWER) 1.5f else 1.05f,
+                        id = "br_crate_1",
+                        kind = com.promyth74.armax.render.WorldEntityKind.SUPPLY_CRATE,
+                        worldX = -7.5f,
+                        worldY = -1.10f,
+                        worldZ = -8.5f,
+                        distanceMeters = 11.3f,
+                        headHeightOffset = 0.95f,
                         hpFraction = 1f,
-                        customGlbPath = when (ent.kind) {
-                            com.promyth74.armax.render.WorldEntityKind.ZOMBIE -> customZombieGlb
-                            com.promyth74.armax.render.WorldEntityKind.DRONE -> customDroneGlb
-                            else -> null
-                        },
-                    )
-                }
+                        name = "AIRDROP",
+                    ),
+                    com.promyth74.armax.render.RenderWorldObject(
+                        id = "br_tower_1",
+                        kind = com.promyth74.armax.render.WorldEntityKind.RECALL_TOWER,
+                        worldX = 8.2f,
+                        worldY = -0.60f,
+                        worldZ = 6.5f,
+                        distanceMeters = 10.5f,
+                        headHeightOffset = 1.65f,
+                        hpFraction = 1f,
+                        name = "RECALL",
+                    ),
+                )
+            } else {
+                enemyNodes
+            }
+        }
+        val liveProjectiles = remember(enemyProjectiles) {
+            enemyProjectiles.map { p ->
+                com.promyth74.armax.render.RenderEnemyProjectile(
+                    id = p.id,
+                    x = p.x,
+                    y = p.y,
+                    z = p.z,
+                    isPlasma = p.isPlasma,
+                )
             }
         }
 
@@ -1348,8 +1488,9 @@ fun ArCombatScreen(
                     view.gyroParallaxX = sensorState.parallaxOffsetX
                     view.gyroParallaxY = sensorState.parallaxOffsetY
                     view.ammoFraction = (ammoInMag.toFloat() / equippedWeapon.magazineSize.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    // Always keep 3D world enemies visible during ADS and 2x-8x sniper scopes!
+                    // Always keep 3D world enemies & incoming projectiles visible during ADS and 2x-8x sniper scopes!
                     view.setWorldObjects(liveWorldObjects)
+                    view.setEnemyProjectiles(liveProjectiles)
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -1870,9 +2011,12 @@ fun ArCombatScreen(
             val vhDp = maxHeight
             projectedHudEntities.forEach { ent ->
                 val tint = Color(ent.kind.colorHex)
+                val isCombatEnemy = ent.kind == com.promyth74.armax.render.WorldEntityKind.BOT_OPERATOR ||
+                    ent.kind == com.promyth74.armax.render.WorldEntityKind.DRONE ||
+                    ent.kind == com.promyth74.armax.render.WorldEntityKind.ZOMBIE
                 if (ent.visible) {
-                    val barX = (vwDp * ent.screenX.coerceIn(0.05f, 0.95f)) - 22.dp
-                    val barY = (vhDp * ent.screenY.coerceIn(0.10f, 0.88f)) - 26.dp
+                    val barX = (vwDp * ent.screenX.coerceIn(0.05f, 0.95f)) - 34.dp
+                    val barY = (vhDp * ent.screenY.coerceIn(0.10f, 0.88f)) - 30.dp
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopStart)
@@ -1880,51 +2024,85 @@ fun ArCombatScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = if (ent.isBoss) "BOSS · ${ent.distanceMeters.toInt()}m" else "${ent.distanceMeters.toInt()}m",
-                            color = if (ent.isBoss) BgmiColors.GoldHighlight else BgmiColors.TextPrimary,
-                            fontFamily = ArmaxFonts.HudChakra,
-                            fontSize = 7.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(ChamferedTacticalShape(2.dp))
-                                .background(BgmiColors.Obsidian.copy(alpha = 0.68f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
-                        if (ent.kind == com.promyth74.armax.render.WorldEntityKind.DRONE || ent.kind == com.promyth74.armax.render.WorldEntityKind.ZOMBIE) {
+                        val labelText = when {
+                            ent.name.isNotBlank() && ent.isBoss -> "★ ${ent.name} · ${ent.distanceMeters.toInt()}m"
+                            ent.name.isNotBlank() -> "${ent.name} · ${ent.distanceMeters.toInt()}m"
+                            ent.isBoss -> "BOSS · ${ent.distanceMeters.toInt()}m"
+                            else -> "${ent.distanceMeters.toInt()}m"
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (ent.isTelegraphing) {
+                                Text(
+                                    text = "!",
+                                    color = Color.White,
+                                    fontFamily = ArmaxFonts.HudChakra,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier
+                                        .clip(ChamferedTacticalShape(2.dp))
+                                        .background(Color(0xFFE53935))
+                                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                                )
+                            }
+                            Text(
+                                text = labelText,
+                                color = when {
+                                    ent.isTelegraphing -> Color(0xFFFF8A80)
+                                    ent.isBoss -> BgmiColors.GoldHighlight
+                                    else -> BgmiColors.TextPrimary
+                                },
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 7.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(ChamferedTacticalShape(2.dp))
+                                    .background(BgmiColors.Obsidian.copy(alpha = 0.72f))
+                                    .border(
+                                        0.6.dp,
+                                        if (ent.isTelegraphing) Color(0xFFFF5252) else Color.Transparent,
+                                        ChamferedTacticalShape(2.dp),
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
+                        if (isCombatEnemy) {
                             Box(
                                 modifier = Modifier
-                                    .width(44.dp)
-                                    .height(4.dp)
-                                    .background(Color.Black.copy(alpha = 0.72f))
-                                    .border(0.6.dp, Color.White.copy(alpha = 0.38f)),
+                                    .width(52.dp)
+                                    .height(4.5.dp)
+                                    .background(Color.Black.copy(alpha = 0.78f))
+                                    .border(0.6.dp, Color.White.copy(alpha = 0.42f)),
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .width(44.dp * ent.hpFraction.coerceIn(0f, 1f))
-                                        .height(4.dp)
-                                        .background(if (ent.hpFraction < 0.35f) Color(0xFFE53935) else tint),
+                                        .width(52.dp * ent.hpFraction.coerceIn(0f, 1f))
+                                        .height(4.5.dp)
+                                        .background(if (ent.hpFraction < 0.35f || ent.isTelegraphing) Color(0xFFE53935) else tint),
                                 )
                             }
                         }
                     }
-                } else if (ent.kind == com.promyth74.armax.render.WorldEntityKind.DRONE || ent.kind == com.promyth74.armax.render.WorldEntityKind.ZOMBIE) {
+                } else if (isCombatEnemy) {
                     // 360° off-screen threat arrow bubble pointing back toward anchored enemy
                     val az = ent.relativeAzimuthDeg
                     val rad = Math.toRadians(az.toDouble())
                     val ringX = (0.5f + (sin(rad) * 0.42f).toFloat()).coerceIn(0.08f, 0.92f)
                     val ringY = (0.5f - (cos(rad) * 0.34f).toFloat()).coerceIn(0.18f, 0.80f)
                     val badgeLabel = when {
-                        ent.isBehind || kotlin.math.abs(az) >= 120f -> "BEHIND"
+                        ent.isBehind || kotlin.math.abs(az) >= 120f -> if (ent.isTelegraphing) "! BEHIND" else "BEHIND"
                         az < 0f -> "◀ ${ent.distanceMeters.toInt()}m"
                         else -> "${ent.distanceMeters.toInt()}m ▶"
                     }
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .offset(x = (vwDp * ringX) - 24.dp, y = (vhDp * ringY) - 10.dp)
+                            .offset(x = (vwDp * ringX) - 26.dp, y = (vhDp * ringY) - 10.dp)
                             .clip(ChamferedTacticalShape(3.dp))
-                            .background(Color(0xD94A0008))
+                            .background(if (ent.isTelegraphing) Color(0xE68E0000) else Color(0xD94A0008))
                             .border(1.dp, if (ent.isBoss) BgmiColors.GoldHighlight else Color(0xFFFF5252), ChamferedTacticalShape(3.dp))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -2039,11 +2217,11 @@ fun ArCombatScreen(
                             GameMode.LAN_TDM -> "TDM R:$redScore — B:$blueScore · ${matchSecondsLeft / 60}:${"%02d".format(matchSecondsLeft % 60)}"
                             GameMode.BATTLE_ROYALE -> "BR Z${brZone.phase} · ${if (brZone.timerOnlyMode) "TIMER" else "${brZone.radiusMeters.toInt()}m"} · ${brZone.warningSecondsLeft}s"
                             GameMode.SOLO_DRONES -> {
-                                val boss = activeDrones.firstOrNull { it.isBoss && !it.isDefeated }
-                                if (boss != null) "BOSS W$currentWave · ${boss.bossPhase.label} (${boss.hp}HP)"
-                                else "DRONE W$currentWave · ${activeDrones.count { !it.isDefeated }} LEFT"
+                                val boss = worldEnemies.firstOrNull { it.isBoss && it.isAlive }
+                                if (boss != null) "BOSS W$currentWave · ${boss.name} (${boss.hp}HP)"
+                                else "DRONE W$currentWave · ${worldEnemies.count { it.isAlive }} LEFT"
                             }
-                            GameMode.ZOMBIE_WAVE -> "ZOMBIE W$currentWave · ${activeZombies.count { !it.isDefeated }} LEFT"
+                            GameMode.ZOMBIE_WAVE -> "ZOMBIE W$currentWave · ${worldEnemies.count { it.isAlive }} LEFT"
                             GameMode.PRIVATE_QR -> "LAN ${mode.shortLabel} · $kills KILLS"
                         },
                         color = BgmiColors.GoldHighlight,
@@ -2621,8 +2799,8 @@ fun ArCombatScreen(
                         currentWave = 1
                         matchSecondsLeft = settings.matchTimerSeconds
                         vitals = CombatantVitals(hp = 100, shield = 50, boost = 0)
-                        activeDrones = if (mode == GameMode.SOLO_DRONES) DroneWaveEngine.spawnWave(1) else emptyList()
-                        activeZombies = if (mode == GameMode.ZOMBIE_WAVE) ZombieWaveEngine.spawnWave(1) else emptyList()
+                        worldEnemies = spawnInitialEnemies()
+                        enemyProjectiles = emptyList()
                         brZone = BrSafeZoneEngine.initialZone(settings.brArenaRadiusMeters, timerOnlyBr)
                         showSafetyBanner = settings.safetyBoundaryAlerts
                     },

@@ -12,8 +12,9 @@ enum class ArCoreRuntimeStatus(val label: String) {
 }
 
 enum class WorldEntityKind(val label: String, val colorHex: Long) {
+    BOT_OPERATOR("BOT", 0xFF00F5D4),
     DRONE("DRONE", 0xFFFF4655),
-    ZOMBIE("ZOMBIE", 0xFFAB47BC),
+    ZOMBIE("ZOMBIE", 0xFF76FF03),
     SUPPLY_CRATE("SUPPLY CRATE", 0xFFFFD426),
     RECALL_TOWER("RECALL TOWER", 0xFF4FC3F7),
 }

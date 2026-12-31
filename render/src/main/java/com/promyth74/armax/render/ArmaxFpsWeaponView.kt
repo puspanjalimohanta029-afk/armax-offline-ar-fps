@@ -67,6 +67,24 @@ data class RenderWorldObject(
     val isDefeated: Boolean = false,
     val isBoss: Boolean = false,
     val customGlbPath: String? = null,
+    val name: String = "",
+    val teamIndex: Int = 0,
+    val walkPhaseRad: Float = 0f,
+    val isTelegraphing: Boolean = false,
+    val isStaggered: Boolean = false,
+    val deathProgress: Float = 0f,
+    val shieldUp: Boolean = false,
+)
+
+/**
+ * Per-frame glowing 3D enemy projectile bolt traveling through fixed world space.
+ */
+data class RenderEnemyProjectile(
+    val id: Long,
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val isPlasma: Boolean = true,
 )
 
 /**
@@ -83,6 +101,8 @@ data class ProjectedEntityHud(
     val isBehind: Boolean,
     val relativeAzimuthDeg: Float,
     val isBoss: Boolean = false,
+    val name: String = "",
+    val isTelegraphing: Boolean = false,
 )
 
 /** Typealias matching Armax3DViewport naming across Lobby, Loadout, Workbench, and Combat. */
@@ -146,9 +166,18 @@ class ArmaxFpsWeaponView(
         val rootEntity: Int,
         val normScale: Float,
         val center: FloatArray,
+        val minY: Float,
+        val groundedHumanoid: Boolean,
+        val rig: ArticulatedEnemyRig,
+    )
+    private data class ProjectileNode(
+        val asset: FilamentAsset,
+        val isPlasma: Boolean,
     )
     private val worldNodes = mutableMapOf<String, WorldNode>()
     private var pendingWorldObjects: List<RenderWorldObject> = emptyList()
+    private val projectileNodes = mutableMapOf<Long, ProjectileNode>()
+    private var pendingProjectiles: List<RenderEnemyProjectile> = emptyList()
 
     private var normalizedWeaponTransform = FloatArray(16).apply { Matrix.setIdentityM(this, 0) }
     private var normalizedWeaponHalfExtent = floatArrayOf(0.15f, 0.08f, 0.22f)
@@ -545,6 +574,34 @@ class ArmaxFpsWeaponView(
         pendingWorldObjects = objects
     }
 
+    fun setEnemyProjectiles(projectiles: List<RenderEnemyProjectile>) {
+        pendingProjectiles = projectiles
+    }
+
+    /**
+     * Writes the live 3D world-space camera origin and forward (-Z) ray direction into
+     * caller-provided 3-element arrays for exact crosshair raycast hit detection.
+     */
+    fun getWorldCameraRay(outOrigin: FloatArray, outForward: FloatArray) {
+        outOrigin[0] = worldCameraMatrix[12]
+        outOrigin[1] = worldCameraMatrix[13]
+        outOrigin[2] = worldCameraMatrix[14]
+        val fx = -worldCameraMatrix[8]
+        val fy = -worldCameraMatrix[9]
+        val fz = -worldCameraMatrix[10]
+        val len = kotlin.math.sqrt(fx * fx + fy * fy + fz * fz).coerceAtLeast(1e-6f)
+        outForward[0] = fx / len
+        outForward[1] = fy / len
+        outForward[2] = fz / len
+    }
+
+    /** Live camera yaw angle (degrees, 0 = -Z forward, +90 = +X right) for directional damage arrows. */
+    fun getWorldCameraYawDeg(): Float {
+        val fx = -worldCameraMatrix[8]
+        val fz = -worldCameraMatrix[10]
+        return Math.toDegrees(kotlin.math.atan2(fx.toDouble(), (-fz).toDouble())).toFloat()
+    }
+
     fun triggerFire() {
         springAnimator.triggerFire()
     }
@@ -638,6 +695,7 @@ class ArmaxFpsWeaponView(
         } else {
             updateFirstPersonTransform(eng, dtSec)
             syncAndAnimateWorldObjects(eng, frameTimeNanos)
+            syncAndAnimateProjectiles(eng, frameTimeNanos)
         }
 
         // Render frame (log errors instead of silently swallowing)
@@ -759,7 +817,6 @@ class ArmaxFpsWeaponView(
         val loader = assetLoader ?: return
         val resLoader = resourceLoader ?: return
         val tm = eng.transformManager
-        val rm = eng.renderableManager
 
         val desiredIds = pendingWorldObjects.map { it.id }.toSet()
         val toRemove = worldNodes.keys.filter { it !in desiredIds }
@@ -787,25 +844,32 @@ class ArmaxFpsWeaponView(
             } ?: return@forEachIndexed
 
             val bob = when (obj.kind) {
-                WorldEntityKind.DRONE -> sin(tSec * 2.8 + idx).toFloat() * 0.16f
-                WorldEntityKind.ZOMBIE -> kotlin.math.abs(sin(tSec * 4.5 + idx)).toFloat() * 0.08f
+                WorldEntityKind.DRONE -> sin(tSec * 2.8 + idx).toFloat() * 0.14f
+                WorldEntityKind.BOT_OPERATOR, WorldEntityKind.ZOMBIE -> 0f // driven by articulated torso rig
                 WorldEntityKind.SUPPLY_CRATE -> sin(tSec * 1.4).toFloat() * 0.06f
                 WorldEntityKind.RECALL_TOWER -> 0f
             }
-            // Face enemy directly toward player origin (0, 0, 0) in world space!
+            // Face enemy's +Z front directly toward player origin (0, 0, 0) in world space!
             val facingYawDeg = Math.toDegrees(kotlin.math.atan2((-obj.worldX).toDouble(), (-obj.worldZ).toDouble())).toFloat()
             val yaw = when (obj.kind) {
-                WorldEntityKind.DRONE -> facingYawDeg + sin(tSec * 1.4 + idx).toFloat() * 14f
+                WorldEntityKind.DRONE -> facingYawDeg + sin(tSec * 1.5 + idx).toFloat() * 14f
+                WorldEntityKind.BOT_OPERATOR -> facingYawDeg + sin(tSec * 2.0 + idx).toFloat() * 5f
                 WorldEntityKind.ZOMBIE -> facingYawDeg + sin(tSec * 3.0 + idx).toFloat() * 6f
                 WorldEntityKind.SUPPLY_CRATE, WorldEntityKind.RECALL_TOWER -> ((tSec * 28.0) % 360.0).toFloat()
             }
+            val dProg = if (obj.isDefeated) obj.deathProgress.coerceIn(0f, 1f) else 0f
+            val dissolveScale = if (obj.isDefeated) (1f - dProg * 0.88f).coerceAtLeast(0.08f) else 1f
             val bankRoll = when {
-                obj.isDefeated -> 86f
-                obj.isHitFlashing -> 14f * (if ((frameTimeNanos % 2L) == 0L) 1f else -1f)
-                obj.kind == WorldEntityKind.DRONE -> cos(tSec * 2.2 + idx).toFloat() * 10f
+                obj.isDefeated -> 38f * dProg
+                obj.isHitFlashing -> 8f * (if ((frameTimeNanos % 2L) == 0L) 1f else -1f)
+                obj.kind == WorldEntityKind.DRONE -> cos(tSec * 2.2 + idx).toFloat() * 12f
                 else -> 0f
             }
-            val fallPitch = if (obj.isDefeated) -78f else if (obj.isHitFlashing) -14f else 0f
+            val fallPitch = when {
+                obj.isDefeated -> -82f * dProg
+                obj.isStaggered -> -10f
+                else -> 0f
+            }
 
             val inst = tm.getInstance(node.rootEntity)
             if (inst != 0) {
@@ -814,28 +878,22 @@ class ArmaxFpsWeaponView(
                     workMat,
                     0,
                     obj.worldX,
-                    obj.worldY + bob - (if (obj.isDefeated) 0.55f else 0f),
+                    obj.worldY + bob - (if (obj.isDefeated && obj.kind == WorldEntityKind.DRONE) dProg * 0.8f else 0f),
                     obj.worldZ,
                 )
                 Matrix.rotateM(workMat, 0, yaw, 0f, 1f, 0f)
                 Matrix.rotateM(workMat, 0, fallPitch, 1f, 0f, 0f)
                 Matrix.rotateM(workMat, 0, bankRoll, 0f, 0f, 1f)
-                Matrix.scaleM(workMat, 0, node.normScale, node.normScale, node.normScale)
-                Matrix.translateM(workMat, 0, -node.center[0], -node.center[1], -node.center[2])
+                val s = node.normScale * dissolveScale
+                Matrix.scaleM(workMat, 0, s, s, s)
+                val pivotY = if (node.groundedHumanoid) -node.minY else -node.center[1]
+                Matrix.translateM(workMat, 0, -node.center[0], pivotY, -node.center[2])
                 tm.setTransform(inst, workMat)
             }
 
-            if (obj.isHitFlashing) {
-                node.asset.entities.forEach { e ->
-                    val ri = rm.getInstance(e)
-                    if (ri != 0) {
-                        for (p in 0 until rm.getPrimitiveCount(ri)) {
-                            runCatching {
-                                rm.getMaterialInstanceAt(ri, p).setParameter("emissiveFactor", 1.0f, 0.35f, 0.25f)
-                            }
-                        }
-                    }
-                }
+            // 60 FPS articulated limb/rotor/shield/telegraph/hit-flash animation
+            if (obj.kind == WorldEntityKind.BOT_OPERATOR || obj.kind == WorldEntityKind.ZOMBIE || obj.kind == WorldEntityKind.DRONE) {
+                EnemyAnimator.applyFrame(eng, node.rig, obj, tSec)
             }
 
             // Project 3D enemy HEAD world position into screen space for HP bar & BEHIND threat arrows
@@ -860,11 +918,86 @@ class ArmaxFpsWeaponView(
                         isBehind = headProj.isBehind,
                         relativeAzimuthDeg = headProj.relativeAzimuthDeg,
                         isBoss = obj.isBoss,
+                        name = obj.name,
+                        isTelegraphing = obj.isTelegraphing,
                     ),
                 )
             }
         }
         onWorldProjections?.invoke(projectedList)
+    }
+
+    /** Renders glowing 3D enemy tracer/plasma bolts flying toward the player in fixed world space. */
+    private fun syncAndAnimateProjectiles(eng: Engine, frameTimeNanos: Long) {
+        val scn = scene ?: return
+        val loader = assetLoader ?: return
+        val resLoader = resourceLoader ?: return
+        val tm = eng.transformManager
+
+        val desiredIds = pendingProjectiles.map { it.id }.toSet()
+        val toRemove = projectileNodes.keys.filter { it !in desiredIds }
+        toRemove.forEach { key ->
+            projectileNodes.remove(key)?.let { node ->
+                runCatching { scn.removeEntities(node.asset.entities) }
+                runCatching { loader.destroyAsset(node.asset) }
+            }
+        }
+
+        val spin = ((frameTimeNanos / 1_000_000_000.0) * 540.0 % 360.0).toFloat()
+        pendingProjectiles.forEach { proj ->
+            val node = projectileNodes[proj.id] ?: run {
+                val buf = if (proj.isPlasma) {
+                    ProceduralGlbFactory.buildGlbFromBoxes(
+                        listOf(
+                            ProceduralGlbFactory.BoxPart(
+                                cx = 0f, cy = 0f, cz = 0f,
+                                sx = 0.16f, sy = 0.16f, sz = 0.34f,
+                                r = 1.0f, g = 0.22f, b = 0.14f,
+                                metallic = 0.1f, roughness = 0.2f,
+                                emissiveR = 1.0f, emissiveG = 0.35f, emissiveB = 0.08f,
+                                name = "plasma_bolt",
+                            ),
+                        ),
+                    )
+                } else {
+                    ProceduralGlbFactory.buildGlbFromBoxes(
+                        listOf(
+                            ProceduralGlbFactory.BoxPart(
+                                cx = 0f, cy = 0f, cz = 0f,
+                                sx = 0.09f, sy = 0.09f, sz = 0.48f,
+                                r = 1.0f, g = 0.72f, b = 0.18f,
+                                metallic = 0.2f, roughness = 0.25f,
+                                emissiveR = 1.0f, emissiveG = 0.52f, emissiveB = 0.06f,
+                                name = "bot_tracer",
+                            ),
+                        ),
+                    )
+                }
+                val asset = runCatching { loader.createAsset(buf) }.getOrNull() ?: return@forEach
+                val ok = runCatching {
+                    resLoader.loadResources(asset)
+                    asset.releaseSourceData()
+                    true
+                }.getOrDefault(false)
+                if (!ok || asset.entities.isEmpty()) {
+                    runCatching { loader.destroyAsset(asset) }
+                    return@forEach
+                }
+                scn.addEntities(asset.entities)
+                ensureTransformInstance(tm, asset.root)
+                ProjectileNode(asset, proj.isPlasma).also { projectileNodes[proj.id] = it }
+            }
+
+            val inst = tm.getInstance(node.asset.root)
+            if (inst != 0) {
+                val yaw = Math.toDegrees(kotlin.math.atan2((-proj.x).toDouble(), (-proj.z).toDouble())).toFloat()
+                Matrix.setIdentityM(workMat, 0)
+                Matrix.translateM(workMat, 0, proj.x, proj.y, proj.z)
+                Matrix.rotateM(workMat, 0, yaw, 0f, 1f, 0f)
+                Matrix.rotateM(workMat, 0, spin, 0f, 0f, 1f)
+                tm.setTransform(inst, workMat)
+            }
+        }
     }
 
     private fun createWorldNode(
@@ -884,6 +1017,10 @@ class ArmaxFpsWeaponView(
                         rewind()
                     }
                 }
+                obj.kind == WorldEntityKind.BOT_OPERATOR -> {
+                    readAssetToDirectBuffer("models/clean_glb/enemy_bot_operator.glb")
+                        ?: ProceduralGlbFactory.buildZombieEnemyGlb()
+                }
                 obj.kind == WorldEntityKind.DRONE -> {
                     val path = if (obj.isBoss || obj.id.contains("boss", ignoreCase = true)) {
                         "models/clean_glb/enemy_boss_drone.glb"
@@ -893,8 +1030,12 @@ class ArmaxFpsWeaponView(
                     readAssetToDirectBuffer(path) ?: ProceduralGlbFactory.buildAttackDroneGlb()
                 }
                 obj.kind == WorldEntityKind.ZOMBIE -> {
-                    readAssetToDirectBuffer("models/clean_glb/enemy_zombie.glb")
-                        ?: ProceduralGlbFactory.buildZombieEnemyGlb()
+                    val path = if (obj.isBoss || obj.id.contains("boss", ignoreCase = true)) {
+                        "models/clean_glb/enemy_boss_zombie.glb"
+                    } else {
+                        "models/clean_glb/enemy_zombie.glb"
+                    }
+                    readAssetToDirectBuffer(path) ?: ProceduralGlbFactory.buildZombieEnemyGlb()
                 }
                 obj.kind == WorldEntityKind.SUPPLY_CRATE -> {
                     readAssetToDirectBuffer("models/clean_glb/supply_crate.glb")
@@ -923,16 +1064,21 @@ class ArmaxFpsWeaponView(
         scn.addEntities(asset.entities)
         val rootInst = ensureTransformInstance(eng.transformManager, asset.root)
         val box = asset.boundingBox
+        val groundedHumanoid = obj.kind == WorldEntityKind.BOT_OPERATOR || obj.kind == WorldEntityKind.ZOMBIE
+        val height = (box.halfExtent[1] * 2f).coerceAtLeast(0.01f)
         val maxDim = max(box.halfExtent[0], max(box.halfExtent[1], box.halfExtent[2])).coerceAtLeast(0.01f) * 2f
-        val desiredSize = when {
-            obj.kind == WorldEntityKind.DRONE && obj.isBoss -> 2.15f
-            obj.kind == WorldEntityKind.DRONE -> 1.45f
-            obj.kind == WorldEntityKind.ZOMBIE -> 2.10f
-            obj.kind == WorldEntityKind.SUPPLY_CRATE -> 1.25f
-            else -> 2.60f
+        val normScale = when {
+            obj.kind == WorldEntityKind.BOT_OPERATOR -> 1.78f / height
+            obj.kind == WorldEntityKind.ZOMBIE && obj.isBoss -> 2.18f / height
+            obj.kind == WorldEntityKind.ZOMBIE -> 1.76f / height
+            obj.kind == WorldEntityKind.DRONE && obj.isBoss -> 2.15f / maxDim
+            obj.kind == WorldEntityKind.DRONE -> 1.35f / maxDim
+            obj.kind == WorldEntityKind.SUPPLY_CRATE -> 1.25f / maxDim
+            else -> 2.60f / maxDim
         }
-        val normScale = desiredSize / maxDim
-        Log.i(TAG, "Spawned 3D ${obj.kind} '${obj.id}' (boss=${obj.isBoss}, entities=${asset.entities.size}, scale=$normScale)")
+        val minY = box.center[1] - box.halfExtent[1]
+        val rig = ArticulatedEnemyRig(obj.kind, asset, obj.isBoss, eng.transformManager)
+        Log.i(TAG, "Spawned articulated 3D ${obj.kind} '${obj.id}' (boss=${obj.isBoss}, entities=${asset.entities.size}, scale=$normScale)")
         return WorldNode(
             kind = obj.kind,
             isBoss = obj.isBoss,
@@ -941,6 +1087,9 @@ class ArmaxFpsWeaponView(
             rootEntity = asset.root,
             normScale = normScale,
             center = floatArrayOf(box.center[0], box.center[1], box.center[2]),
+            minY = minY,
+            groundedHumanoid = groundedHumanoid,
+            rig = rig,
         ).also {
             if (rootInst == 0) Log.w(TAG, "WorldNode ${obj.id} has no transform instance!")
         }
@@ -1214,6 +1363,11 @@ class ArmaxFpsWeaponView(
             loader?.let { runCatching { it.destroyAsset(n.asset) } }
         }
         worldNodes.clear()
+        projectileNodes.values.forEach { pn ->
+            scn?.let { runCatching { it.removeEntities(pn.asset.entities) } }
+            loader?.let { runCatching { it.destroyAsset(pn.asset) } }
+        }
+        projectileNodes.clear()
         holoSightAsset?.let { s ->
             scn?.let { runCatching { it.removeEntities(s.entities) } }
             loader?.let { runCatching { it.destroyAsset(s) } }

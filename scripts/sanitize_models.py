@@ -783,6 +783,12 @@ def main() -> int:
         for fmsg in failed:
             print("   -", fmsg)
         return 1
+    # Ensure articulated 512x512 PBR-textured enemy GLBs always override static prototypes
+    try:
+        import generate_enemies
+        generate_enemies.build_all_enemy_glbs()
+    except Exception as exc:
+        print(f"  [WARN] generate_enemies hook skipped: {exc}")
     return 0
 
 
