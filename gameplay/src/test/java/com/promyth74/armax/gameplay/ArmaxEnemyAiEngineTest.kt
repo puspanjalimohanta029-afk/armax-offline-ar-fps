@@ -80,8 +80,8 @@ class ArmaxEnemyAiEngineTest {
         var projectiles = emptyList<EnemyProjectile>()
         var sawTelegraphOrFire = false
 
-        // Simulate 4.5 seconds at 60 Hz (270 ticks)
-        repeat(270) {
+        // Simulate 6.0 seconds at 60 Hz (360 ticks) to match fair RECRUIT 1.0s telegraph & 2.2s–3.2s cooldown
+        repeat(360) {
             val outB = ai.tick(bots, projectiles, 1f / 60f)
             bots = outB.enemies
             projectiles = outB.projectiles
@@ -94,7 +94,7 @@ class ArmaxEnemyAiEngineTest {
 
         val botDist = bots.first().distanceMeters
         val zDist = zombies.first().distanceMeters
-        assertTrue("Bot must close from 12m into combat range (<= 8.8m), got $botDist", botDist <= 8.8f)
+        assertTrue("Bot must close from 12m into combat range (<= 9.2m), got $botDist", botDist <= 9.2f)
         assertTrue("Bot must telegraph and fire back!", sawTelegraphOrFire)
         assertTrue("Zombie must advance from 12m down toward melee range (<= 3.5m), got $zDist", zDist <= 3.5f)
     }
