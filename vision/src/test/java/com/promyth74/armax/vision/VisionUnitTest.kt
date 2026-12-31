@@ -38,7 +38,7 @@ class VisionUnitTest {
         val pose = syntheticStandingPose()
         val head = HitBoxEvaluator.evaluateShot(pose, 0.50f, 0.25f, nowMs = 2000L, lastHitTimestampMs = 0L)
         assertEquals(HitZone.HEADSHOT, head.zone)
-        assertEquals(2.25f, head.damageMultiplier, 0.01f)
+        assertEquals(2.2f, head.damageMultiplier, 0.01f)
 
         val torso = HitBoxEvaluator.evaluateShot(pose, 0.50f, 0.48f, nowMs = 2000L, lastHitTimestampMs = 0L)
         assertEquals(HitZone.TORSO, torso.zone)

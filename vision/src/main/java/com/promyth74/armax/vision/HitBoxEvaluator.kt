@@ -13,7 +13,8 @@ import kotlin.math.max
  */
 object HitBoxEvaluator {
 
-    private const val HEAD_PADDING_SHOULDER_FRACTION = 0.15f
+    private const val HEAD_PADDING_SHOULDER_FRACTION = 0.20f
+    private const val TORSO_OUTWARD_PADDING_FRACTION = 0.10f
     private const val LIMB_RADIUS_SHOULDER_FRACTION = 0.18f
     private const val AVG_SHOULDER_WIDTH_METERS = 0.42f
     private const val APPROX_HORIZONTAL_FOV_SCALE = 1.05f
@@ -36,16 +37,27 @@ object HitBoxEvaluator {
         val lHip = landmarks[23]
         val rHip = landmarks[24]
 
-        val torsoCore = listOf(lShoulder, rShoulder, rHip, lHip)
-        val coreConfidence = torsoCore.map { it.confidence }.average().toFloat()
+        val rawTorso = listOf(lShoulder, rShoulder, rHip, lHip)
+        val coreConfidence = rawTorso.map { it.confidence }.average().toFloat()
         if (coreConfidence < minConfidence) return null
+
+        // Pad torso quad outward by 10% around its centroid for responsive mobile AR hit registration
+        val tCx = rawTorso.map { it.x }.average().toFloat()
+        val tCy = rawTorso.map { it.y }.average().toFloat()
+        val padScale = 1f + TORSO_OUTWARD_PADDING_FRACTION
+        val torsoCore = rawTorso.map { pt ->
+            pt.copy(
+                x = (tCx + (pt.x - tCx) * padScale).coerceIn(0f, 1f),
+                y = (tCy + (pt.y - tCy) * padScale).coerceIn(0f, 1f),
+            )
+        }
 
         val shoulderWidth = hypot(
             (rShoulder.x - lShoulder.x).toDouble(),
             (rShoulder.y - lShoulder.y).toDouble(),
         ).toFloat().coerceAtLeast(0.04f)
 
-        // Head bounding circle around landmarks 0..10 padded by 15% of shoulder width
+        // Head bounding circle around landmarks 0..10 padded by 20% of shoulder width
         val headPoints = landmarks.subList(0, 11).filter { it.confidence >= minConfidence * 0.8f }
             .ifEmpty { listOf(landmarks[0]) }
         val headCx = headPoints.map { it.x }.average().toFloat()
@@ -73,7 +85,7 @@ object HitBoxEvaluator {
             headCenterX = headCx,
             headCenterY = headCy,
             headRadius = headRadius,
-            torsoQuad = listOf(lShoulder, rShoulder, rHip, lHip),
+            torsoQuad = torsoCore,
             limbSegments = limbSegments,
             estimatedDistanceMeters = estimatedDistM,
             avgConfidence = coreConfidence,

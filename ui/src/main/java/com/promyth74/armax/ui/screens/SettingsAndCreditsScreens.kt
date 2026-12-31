@@ -217,6 +217,16 @@ fun SettingsContent(
                 when (activeTab) {
                     SettingsTab.GAMEPLAY -> {
                         item {
+                            ToggleStepper("Show Hitbox Debug Overlay", draft.showHitboxDebugOverlay) {
+                                draft = draft.copy(showHitboxDebugOverlay = it)
+                            }
+                        }
+                        item {
+                            ToggleStepper("AI Bots Enabled (FFA / TDM / BR)", draft.aiBotsEnabled) {
+                                draft = draft.copy(aiBotsEnabled = it)
+                            }
+                        }
+                        item {
                             ToggleStepper("0.6s Hit-Stun Frames", draft.hitStunEnabled) {
                                 draft = draft.copy(hitStunEnabled = it)
                             }

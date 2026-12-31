@@ -34,6 +34,45 @@ import java.util.concurrent.ConcurrentHashMap
  * Enforces 0.6s hit-stun invulnerability frames and TDM friendly-fire blocking.
  */
 object AuthoritativeShotValidator {
+    fun resolveTargetByBearingOrFallback(
+        shooter: LanPlayerState,
+        allPlayers: List<LanPlayerState>,
+        shooterHeadingDeg: Float,
+        teamMode: Boolean,
+        explicitTargetId: String? = null,
+    ): LanPlayerState? {
+        val candidates = allPlayers.filter { p ->
+            p.playerId != shooter.playerId &&
+                !p.isEliminated &&
+                !(teamMode && shooter.team != TeamColor.NONE && shooter.team == p.team)
+        }
+        if (candidates.isEmpty()) return null
+        if (!explicitTargetId.isNullOrBlank()) {
+            candidates.firstOrNull { it.playerId == explicitTargetId }?.let { return it }
+        }
+        // Prefer opponent closest to shooter's GPS bearing when both have GPS fix
+        val sLat = shooter.lat
+        val sLng = shooter.lng
+        if (sLat != null && sLng != null) {
+            val bestGps = candidates.mapNotNull { c ->
+                val cLat = c.lat ?: return@mapNotNull null
+                val cLng = c.lng ?: return@mapNotNull null
+                val dLng = Math.toRadians(cLng - sLng)
+                val y = kotlin.math.sin(dLng) * kotlin.math.cos(Math.toRadians(cLat))
+                val x = kotlin.math.cos(Math.toRadians(sLat)) * kotlin.math.sin(Math.toRadians(cLat)) -
+                    kotlin.math.sin(Math.toRadians(sLat)) * kotlin.math.cos(Math.toRadians(cLat)) * kotlin.math.cos(dLng)
+                val brg = ((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0).toFloat()
+                val diff = kotlin.math.abs(((brg - shooterHeadingDeg + 540f) % 360f) - 180f)
+                if (diff <= 45f) c to diff else null
+            }.minByOrNull { it.second }?.first
+            if (bestGps != null) return bestGps
+        }
+        // Direct 1v1 or nearest indoor fallback
+        return candidates.singleOrNull() ?: candidates.minByOrNull { c ->
+            kotlin.math.abs(((c.headingDeg - shooterHeadingDeg + 540f) % 360f) - 180f)
+        }
+    }
+
     fun validateShot(
         shooter: LanPlayerState,
         target: LanPlayerState,
@@ -41,6 +80,8 @@ object AuthoritativeShotValidator {
         isHeadshot: Boolean,
         nowMs: Long,
         teamMode: Boolean,
+        hitZone: String? = null,
+        supportsDbno: Boolean = false,
     ): Pair<LanPlayerState, Boolean> {
         if (target.isEliminated || rawDamage <= 0) return target to false
         if (teamMode && shooter.team != TeamColor.NONE && shooter.team == target.team) {
@@ -49,14 +90,22 @@ object AuthoritativeShotValidator {
         if ((nowMs - target.lastHitTimestampMs) < ArmaxBrand.HIT_STUN_MS) {
             return target to false // 0.6s laser-tag hit-stun window
         }
-        val finalDmg = if (isHeadshot) (rawDamage * 2.25f).toInt() else rawDamage
+        val mult = when {
+            isHeadshot || hitZone.equals("HEADSHOT", ignoreCase = true) -> 2.2f
+            hitZone.equals("LIMBS", ignoreCase = true) -> 0.75f
+            else -> 1.0f
+        }
+        val finalDmg = (rawDamage * mult).toInt().coerceAtLeast(1)
         val shieldAbsorb = finalDmg.coerceAtMost(target.armor)
         val nextArmor = target.armor - shieldAbsorb
         val nextHp = (target.hp - (finalDmg - shieldAbsorb)).coerceAtLeast(0)
+        val knocked = nextHp == 0 && supportsDbno && !target.isKnocked
+        val eliminated = nextHp == 0 && !knocked
         return target.copy(
             hp = nextHp,
             armor = nextArmor,
-            isEliminated = nextHp == 0,
+            isKnocked = knocked,
+            isEliminated = eliminated,
             lastHitTimestampMs = nowMs,
         ) to true
     }
@@ -189,33 +238,91 @@ class HotspotLanServer(
                             broadcastLobbySnapshot()
                         }
                     }
-                    TcpMessageType.SHOT_CLAIM -> {
+                    TcpMessageType.SHOT_CLAIM,
+                    TcpMessageType.HIT_CLAIM,
+                    -> {
                         val shooter = playerStates[pkt.senderId]
-                        val target = pkt.targetId?.let { playerStates[it] }
-                        if (shooter != null && target != null) {
-                            val (updated, accepted) = AuthoritativeShotValidator.validateShot(
+                        if (shooter != null) {
+                            val isTeamMode = mode == GameMode.LAN_TDM
+                            val allowsDbno = shooter.squadMode != com.promyth74.armax.core.SquadSizeMode.SOLO &&
+                                (mode == GameMode.LAN_TDM || mode == GameMode.BATTLE_ROYALE)
+                            val target = AuthoritativeShotValidator.resolveTargetByBearingOrFallback(
                                 shooter = shooter,
-                                target = target,
-                                rawDamage = pkt.damage,
-                                isHeadshot = pkt.isHeadshot,
-                                nowMs = System.currentTimeMillis(),
-                                teamMode = mode == GameMode.LAN_TDM,
+                                allPlayers = playerStates.values.toList(),
+                                shooterHeadingDeg = pkt.headingDeg,
+                                teamMode = isTeamMode,
+                                explicitTargetId = pkt.targetId,
                             )
-                            if (accepted) {
-                                playerStates[target.playerId] = updated
-                                publishPlayers()
-                                broadcast(
-                                    TcpLanPacket(
-                                        type = if (updated.isEliminated) TcpMessageType.KILL_FEED else TcpMessageType.HIT_VALIDATED,
-                                        senderId = shooter.playerId,
-                                        callsign = shooter.callsign,
-                                        targetId = target.playerId,
-                                        damage = pkt.damage,
-                                        isHeadshot = pkt.isHeadshot,
-                                        message = if (updated.isEliminated) "${shooter.callsign} eliminated ${target.callsign}" else "",
-                                        timestampMs = System.currentTimeMillis(),
-                                    ),
+                            if (target != null) {
+                                val (updated, accepted) = AuthoritativeShotValidator.validateShot(
+                                    shooter = shooter,
+                                    target = target,
+                                    rawDamage = pkt.damage,
+                                    isHeadshot = pkt.isHeadshot,
+                                    nowMs = System.currentTimeMillis(),
+                                    teamMode = isTeamMode,
+                                    hitZone = pkt.hitZone,
+                                    supportsDbno = allowsDbno,
                                 )
+                                if (accepted) {
+                                    playerStates[target.playerId] = updated
+                                    publishPlayers()
+                                    val nowMs = System.currentTimeMillis()
+                                    val atkBearing = (pkt.headingDeg + 180f) % 360f
+                                    // Broadcast HIT_CONFIRMED to shooter & all peers
+                                    broadcast(
+                                        TcpLanPacket(
+                                            type = TcpMessageType.HIT_CONFIRMED,
+                                            senderId = shooter.playerId,
+                                            callsign = shooter.callsign,
+                                            targetId = target.playerId,
+                                            weaponId = pkt.weaponId,
+                                            hitZone = pkt.hitZone,
+                                            damage = pkt.damage,
+                                            isHeadshot = pkt.isHeadshot,
+                                            timestampMs = nowMs,
+                                        ),
+                                    )
+                                    // Broadcast DAMAGE_TAKEN with attacker bearing for directional red edge flash
+                                    broadcast(
+                                        TcpLanPacket(
+                                            type = TcpMessageType.DAMAGE_TAKEN,
+                                            senderId = shooter.playerId,
+                                            callsign = shooter.callsign,
+                                            targetId = target.playerId,
+                                            damage = pkt.damage,
+                                            attackerBearingDeg = atkBearing,
+                                            timestampMs = nowMs,
+                                        ),
+                                    )
+                                    if (updated.isEliminated || updated.isKnocked) {
+                                        broadcast(
+                                            TcpLanPacket(
+                                                type = TcpMessageType.KILL_FEED,
+                                                senderId = shooter.playerId,
+                                                callsign = shooter.callsign,
+                                                targetId = target.playerId,
+                                                damage = pkt.damage,
+                                                isHeadshot = pkt.isHeadshot,
+                                                message = if (updated.isKnocked) "${shooter.callsign} knocked ${target.callsign}" else "${shooter.callsign} eliminated ${target.callsign}",
+                                                timestampMs = nowMs,
+                                            ),
+                                        )
+                                        if (updated.isEliminated) {
+                                            broadcast(
+                                                TcpLanPacket(
+                                                    type = TcpMessageType.TAG_CARD_TRIGGER,
+                                                    senderId = shooter.playerId,
+                                                    callsign = shooter.callsign,
+                                                    targetId = target.playerId,
+                                                    weaponId = pkt.weaponId,
+                                                    isHeadshot = pkt.isHeadshot,
+                                                    timestampMs = nowMs,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

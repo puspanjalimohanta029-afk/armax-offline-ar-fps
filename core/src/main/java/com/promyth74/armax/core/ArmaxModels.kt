@@ -228,6 +228,22 @@ enum class TeamColor(val label: String, val colorHex: Long) {
 }
 
 @Serializable
+enum class DifficultyLevel(
+    val label: String,
+    val shortLabel: String,
+    val projectileDamageMin: Int,
+    val projectileDamageMax: Int,
+    val enemyAccuracy: Float,
+    val attackCooldownMinSec: Float,
+    val attackCooldownMaxSec: Float,
+    val telegraphDurationSec: Float,
+) {
+    RECRUIT("RECRUIT", "RECRUIT", 6, 10, 0.60f, 2.2f, 3.2f, 1.0f),
+    VETERAN("VETERAN", "VETERAN", 10, 14, 0.72f, 1.6f, 2.4f, 0.85f),
+    NIGHTMARE("NIGHTMARE", "NIGHTMARE", 14, 20, 0.84f, 1.1f, 1.8f, 0.70f),
+}
+
+@Serializable
 data class ArmaxSettings(
     val callsign: String = "OPERATOR_74",
     // Gameplay
@@ -238,6 +254,9 @@ data class ArmaxSettings(
     val safeRadiusMeters: Int = 35,
     val myTeamColor: TeamColor = TeamColor.RED,
     val friendlyFireBlockerEnabled: Boolean = true,
+    val difficulty: DifficultyLevel = DifficultyLevel.RECRUIT,
+    val aiBotsEnabled: Boolean = true,
+    val showHitboxDebugOverlay: Boolean = false,
     // Graphics
     val graphicsPreset: GraphicsPreset = GraphicsPreset.BALANCED,
     val resolutionScale: Float = 0.85f,

@@ -118,4 +118,71 @@ class ArmaxEnemyAiEngineTest {
         assertEquals(EnemyAiState.DYING, killed.aiState)
         assertTrue(sqrt(killed.deathTimerSec) == 0f)
     }
+
+    @Test
+    fun raycastDetectsLimbsAt075xMultiplier() {
+        val ai = ArmaxEnemyAiEngine(Random(74))
+        val bot = ActiveWorldEnemy(
+            id = "bot_limb", name = "RED BOT", archetype = EnemyArchetype.BOT_OPERATOR,
+            hp = 100, maxHp = 100, worldX = 0f, worldY = -1.25f, worldZ = -8f,
+        )
+        // Lower leg hit at y = -1.00m
+        val legHit = ai.raycastShot(listOf(bot), 0f, 0f, 0f, 0f, -1.00f, -8f)
+        assertNotNull("Expected lower leg limb hit", legHit)
+        assertEquals(EnemyHitZone.LIMBS, legHit!!.zone)
+        assertEquals(0.75f, legHit.zone.multiplier, 0.001f)
+    }
+
+    @Test
+    fun forwardConeSpawningPlacesFirstTwoInFrontOfLivePlayerYaw() {
+        val ai = ArmaxEnemyAiEngine(Random(74))
+        val yaw = 90f // Player facing +X right
+        val zombies = ai.spawnZombieWave(1, playerYawDeg = yaw)
+        assertTrue(zombies.size >= 4)
+        for (i in 0..1) {
+            val z = zombies[i]
+            val ang = ai.attackerAngleDeg(z.worldX, z.worldZ)
+            val delta = kotlin.math.abs(((ang - yaw + 540f) % 360f) - 180f)
+            assertTrue("Slot $i should spawn inside forward 55° cone, delta=$delta", delta <= 27.5f)
+            assertTrue("Slot $i dist should be 7m..10m, got ${z.distanceMeters}", z.distanceMeters in 6.9f..10.2f)
+        }
+    }
+
+    @Test
+    fun gracePeriodBlocksAllDamageAndCapsSimultaneousAttackersAtOne() {
+        val ai = ArmaxEnemyAiEngine(Random(99))
+        val bots = (0..3).map { i ->
+            ai.spawnSingleBot(angleDeg = -20f + i * 15f, startDistMeters = 8f).copy(attackCooldownSec = 0f)
+        }
+        val incomingProj = EnemyProjectile(
+            id = 1L, attackerId = "bot_1", attackerWorldX = 0f, attackerWorldZ = -8f,
+            x = 0f, y = 0f, z = -0.3f, vx = 0f, vy = 0f, vz = 15f, damage = 10,
+        )
+        val outGrace = ai.tick(bots, listOf(incomingProj), dtSec = 0.016f, config = EnemyDifficultyConfig.RECRUIT, gracePeriodRemainingSec = 2.5f)
+        assertTrue("Grace period MUST block all damage!", outGrace.playerHits.isEmpty())
+        val telegraphing = outGrace.enemies.count { it.isTelegraphing }
+        assertTrue("At most 1 enemy may telegraph simultaneously, got $telegraphing", telegraphing <= 1)
+    }
+
+    @Test
+    fun recruitBotDealsFairDamageAndNoDbnoInSoloOrFfa() {
+        val ai = ArmaxEnemyAiEngine(Random(5))
+        var bots = listOf(ai.spawnSingleBot(angleDeg = 0f, startDistMeters = 7.5f).copy(attackCooldownSec = 0f))
+        var projs = emptyList<EnemyProjectile>()
+        repeat(90) {
+            val out = ai.tick(bots, projs, dtSec = 1f / 60f, config = EnemyDifficultyConfig.RECRUIT, gracePeriodRemainingSec = 0f, playerYawDeg = 0f)
+            bots = out.enemies
+            projs = out.projectiles
+        }
+        projs.forEach { p ->
+            assertTrue("RECRUIT projectile damage must be 6..10, got ${p.damage}", p.damage in 6..10)
+        }
+
+        val fullVitals = CombatantVitals(hp = 40, shield = 0, boost = 0)
+        val ffaDead = CombatRules.applyDamage(fullVitals, rawDamage = 60, nowMs = 1000L, hitStunEnabled = false, supportsDbno = false)
+        assertTrue("FFA/Solo must eliminate directly without DBNO", ffaDead.isEliminated && !ffaDead.isDbno)
+
+        val squadKnocked = CombatRules.applyDamage(fullVitals, rawDamage = 60, nowMs = 1000L, hitStunEnabled = false, supportsDbno = true)
+        assertTrue("Duo/Squad TDM/BR must enter DBNO first", squadKnocked.isDbno && !squadKnocked.isEliminated)
+    }
 }

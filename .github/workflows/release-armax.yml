@@ -285,47 +285,34 @@ jobs:
       - name: Write release notes
         run: |
           cat <<'EOF' > RELEASE_NOTES.md
-          # Armax __TAG__ — Installability & Persistent Signing Fix (by promyth 74)
+          # Armax __TAG__ — Fair Combat Balance, Visible 3D Zombies/Bots & Dual Hitboxes (by promyth 74)
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Installability & Persistent Signing Fix (__TAG__):** Fixes the #1 root cause of Android 11 (OPPO F11) & Android 15 (iQOO Z10x) update failures by provisioning a **permanent PKCS12 signing key (`CN=promyth 74, O=Armax`)** in GitHub Repository Secrets (no more random per-build keys causing signature conflicts!), adding explicit `android:label="Armax"` + `pickFirsts += "lib/**/libc++_shared.so"` + uncompressed `.so` packaging for Android 15 16 KB page alignment, and enforcing hard CI gates (`zipalign -c -v 4`, `apksigner verify` v1+v2+v3, `aapt2 dump badging`, and a full merged-manifest `android:exported` audit).
+          **Combat Balance, Visibility & Dual Hitboxes Overhaul (__TAG__):** Makes **ALL 5 modes** (`FFA`, `TDM`, `BR`, **`ZOMBIE SURVIVAL`**, **`DRONE ARENA`**) simultaneously visible in the Lobby with a **Difficulty Selector** (`RECRUIT` default, `VETERAN`, `NIGHTMARE`) and **`AI BOTS: ON/OFF`** toggle; spawns the first 2 enemies **right inside your live forward 55° view cone** with a **3.0s Spawn Shield grace period**; enforces fair single-attacker pacing (`6–10 HP`, `60%` accuracy, `1.0s` / `1.1s` behind-player warning telegraph, **no DBNO in Solo/FFA**, and **`+8/sec` out-of-combat shield regen after 6s**); boosts high-contrast articulated 3D enemy visibility; upgrades **dual hitboxes** (`HEAD 2.2×`, `TORSO 1.0×`, `LIMBS 0.75×`, `WEAK_SPOT 2.5×`, `20%` Pose head pad, `10%` Pose torso quad pad) plus authoritative LAN **`HIT_CLAIM`** host resolution and a live **Hitbox Debug Overlay** toggle!
 
           ---
 
           ## Downloads
-          - **`Armax-__TAG__-release.apk`** — Primary permanently-signed (V1+V2+V3) universal release APK (`arm64-v8a` + `armeabi-v7a`, `minSdk = 30`, `targetSdk = 35`, `isShrinkResources = false`).
+          - **`Armax-__TAG__-release.apk`** — Permanently signed (V1+V2+V3, `CN=promyth 74, O=Armax`) universal release APK (`arm64-v8a` + `armeabi-v7a`, `minSdk = 30`, `targetSdk = 35`, 16 KB page aligned). Upgrades cleanly over `v1.5.1` without uninstalling!
           - **`Armax-__TAG__-debug.apk`** — Backup debug build (`com.promyth74.armax.debug` for side-by-side testing).
           - **`SHA256SUMS.txt`** — SHA-256 verification checksums.
 
           ---
 
           ## What's New in __TAG__
-          - **Permanent Signing Key Provisioned (Zero More Signature Conflicts):** All 4 signing secrets (`ARMAX_KEYSTORE_BASE64`, `ARMAX_STORE_PASSWORD`, `ARMAX_KEY_ALIAS`, `ARMAX_KEY_PASSWORD`) are saved permanently in GitHub Secrets. *Note: if upgrading from `v1.1.4` or older (which used temporary keys), uninstall once before installing `v1.5.1`; all future updates after `v1.5.1` will upgrade seamlessly keeping saved coins, skins, pass tiers, and HUD layouts.*
-          - **Android 11–15 Manifest & 16 KB Alignment Hardening:**
-            - Explicit `android:label="Armax"`, `android:extractNativeLibs="false"`, `android:screenOrientation="sensorLandscape"`, and `android:required="false"` on ARCore & GPS `<uses-feature>` tags.
-            - `pickFirsts += listOf("lib/**/libc++_shared.so")`, `useLegacyPackaging = false`, and `noCompress` including `"task"`, `"glb"`, `"gltf"`, `"tflite"`, `"so"`, `"ogg"`, `"wav"`, `"mp3"`.
-            - Automated **merged-manifest `android:exported` audit** + strict `zipalign -c -v 4` + `apksigner verify` (v1/v2/v3) + `aapt2 dump badging` verification gate.
-          - **Preserves Everything Working:** CameraX 720p translucent Filament `TextureView` (`discard = true`), true 3DoF `TYPE_GAME_ROTATION_VECTOR` world camera, unobstructed `holo_ring_frame.glb` 1.25x Holo & 2x–8x optical scopes, **5 articulated PBR-textured 3D enemy `.glb`s**, 60 FPS `EnemyAnimator`, 60 Hz `ArmaxEnemyAiEngine` + glowing projectiles, exact 3D world-space raycast dual hit detection, 10 Lv 1 unlocked guns (`M416` default), 6 bundled Google Fonts, and `ArmaxEmotionalAudioDirector` (10 offline score stems + 121 SFX).
-
-          ---
-
-          ## Verified Bundled Contents
-          - **113** sanitized verified `.glb` models (`assets/models/clean_glb/`, incl. 5 articulated enemies + `holo_ring_frame.glb`)
-          - **32 / 32** weapons verified against `verified_models.json`
-          - **121** curated SFX/BGM clips (`assets/audio/default_sfx/`)
-          - **10** offline horror/tactical score stems & stingers (`assets/audio/score_stems/`)
-          - **6** bundled Google Fonts (`Teko`, `Chakra Petch`, `Oxanium`, `Rajdhani`)
-          - **1** offline MediaPipe Pose Landmarker (`pose_landmarker_lite.task`)
-          - Custom **Armax** adaptive launcher icon + PNG fallbacks across all 5 densities (`mdpi`–`xxxhdpi`)
-
-          ---
-
-          ## Credits & CC0 Attributions
-          - **Creator:** **Armax — Made by promyth 74**
-          - **3D Models:** Kenney Blaster Kit (CC0 1.0), Quaternius Ultimate Gun Pack (CC0), Ultimate Guns Pack GLB, Flat Guns East, Low Poly Weapons Pack.
-          - **Audio:** Snake's Authentic Gun Sounds, LoudAndClear (Ludustry), Chisper Sci-Fi Weapons (Qvantor, CC0 1.0), FREE FPS SFX Pack, Free Dynamic Loops, Armax Procedural Horror/Tactical Score Stems.
-          - **Fonts & Open-Source Tech:** Google Fonts (Teko, Chakra Petch, Oxanium, Rajdhani), Google Filament, AndroidX Media3 ExoPlayer, Google MediaPipe, Android CameraX, Google ARCore, ZXing, Jetpack Compose, Room & DataStore.
+          - **All 5 Modes Visible Simultaneously in Lobby:** Compact non-clipping `OPERATIONS` rail displaying `FREE-FOR-ALL (FFA)`, `TEAM DEATHMATCH`, `BATTLE ROYALE (BR)`, **`ZOMBIE SURVIVAL`** (toxic-green `☣` biohazard badge), and **`DRONE ARENA`** (cyan `◈` badge), plus `RECRUIT | VETERAN | NIGHTMARE` Difficulty Selector and `AI BOTS (FFA/TDM/BR): ON/OFF`.
+          - **Forward-Cone Spawning & Fair Combat Balance:**
+            - First 2 enemies spawn directly inside your live forward `55°` camera cone (`7m–10m`), remaining enemies around `±75°..±140°`.
+            - **`3.0s` Spawn Shield Grace Period** at match start and after respawns (zero damage dealt).
+            - **Max 1 simultaneous attacker**, fair **`6–10 HP` @ `60%` accuracy** on `RECRUIT` (whizzing tracer/plasma bolts!), `1.0s` visible telegraph (`1.1s` behind-player warning banner!).
+            - **Fixed FFA/Solo DBNO Bug:** DBNO + Revive/Recall only triggers in Duo/Squad TDM & BR. FFA/TDM give a clean 3s respawn; Solo Zombie Survival / Drone Arena give instant Game Over + `RETRY`.
+            - **Auto Shield Regen:** Recharges `+8/sec` after `6s` out of combat.
+          - **High-Visibility Articulated 3D Enemies & Dual Hitboxes:**
+            - Boosted high-contrast emissive trim & eyes (`ZOMBIE` neon-green, `BOSS ZOMBIE` crimson/toxic core, `RED/BLUE BOT`, bright amber FFA bots, gold/cyan `DRONE`).
+            - Multi-zone 3D raycast (`HEAD 2.2×`, `WEAK_SPOT 2.5×`, `TORSO 1.0×`, `LIMBS 0.75×`, `+15%` aim-assist pad).
+            - MediaPipe Pose updated to `20%` head circle pad, `10%` outward torso quad pad, `2.2×` headshot multiplier, and authoritative LAN TCP `HIT_CLAIM` -> `HIT_CONFIRMED`, `DAMAGE_TAKEN`, `KILL_FEED`, and `TAG_CARD_TRIGGER` resolution.
+            - New **`Settings -> Gameplay -> Show Hitbox Debug Overlay`** rendering live Pose skeletons and projected 3D enemy hitboxes!
           EOF
           sed -i "s/__TAG__/${VERSION_TAG}/g" RELEASE_NOTES.md
 
@@ -333,7 +320,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VERSION_TAG }}
-          name: Armax ${{ env.VERSION_TAG }} — Installability & Persistent Signing Fix by promyth 74
+          name: Armax ${{ env.VERSION_TAG }} — Fair Combat Balance, Visible 3D Zombies/Bots & Dual Hitboxes by promyth 74
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false

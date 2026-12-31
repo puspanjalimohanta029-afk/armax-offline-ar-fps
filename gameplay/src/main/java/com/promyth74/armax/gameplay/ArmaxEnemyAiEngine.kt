@@ -32,7 +32,24 @@ enum class EnemyAiState {
 enum class EnemyHitZone(val label: String, val multiplier: Float) {
     HEAD("HEADSHOT!", 2.2f),
     BODY("BODY", 1.0f),
+    LIMBS("LIMB", 0.75f),
     WEAK_SPOT("CRITICAL!", 2.5f),
+}
+
+data class EnemyDifficultyConfig(
+    val projectileDamageMin: Int = 6,
+    val projectileDamageMax: Int = 10,
+    val enemyAccuracy: Float = 0.60f,
+    val attackCooldownMinSec: Float = 2.2f,
+    val attackCooldownMaxSec: Float = 3.2f,
+    val telegraphDurationSec: Float = 1.0f,
+    val behindTelegraphDurationSec: Float = 1.1f,
+) {
+    companion object {
+        val RECRUIT = EnemyDifficultyConfig(6, 10, 0.60f, 2.2f, 3.2f, 1.0f, 1.1f)
+        val VETERAN = EnemyDifficultyConfig(10, 14, 0.72f, 1.6f, 2.4f, 0.85f, 1.1f)
+        val NIGHTMARE = EnemyDifficultyConfig(14, 20, 0.84f, 1.1f, 1.8f, 0.70f, 1.1f)
+    }
 }
 
 data class ActiveWorldEnemy(
@@ -51,15 +68,15 @@ data class ActiveWorldEnemy(
     val aiState: EnemyAiState = EnemyAiState.ADVANCING,
     val strafeSign: Float = 1f,
     val strafeTimerSec: Float = 1.6f,
-    val attackCooldownSec: Float = 2.2f,
-    val telegraphTimerSec: Float = 0f,      // 0..0.75s charging window
+    val attackCooldownSec: Float = 2.4f,
+    val telegraphTimerSec: Float = 0f,      // 0..1.0s (or 1.1s behind) charging window
     val staggerTimerSec: Float = 0f,        // 0..0.28s backward flinch
     val hitFlashTimerSec: Float = 0f,       // 0..0.09s white/gold flash
     val deathTimerSec: Float = 0f,          // 0..0.85s collapse/shrink dissolve
     val walkPhaseRad: Float = 0f,
     val orbitAngleRad: Float = 0f,
-    val preferredRangeMin: Float = 4.5f,
-    val preferredRangeMax: Float = 8.5f,
+    val preferredRangeMin: Float = 5.0f,
+    val preferredRangeMax: Float = 9.0f,
     val moveSpeedMps: Float = 2.2f,
     val shieldUp: Boolean = false,
 ) {
@@ -70,8 +87,8 @@ data class ActiveWorldEnemy(
     val hpFraction: Float get() = (hp.toFloat() / maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
     val totalHeight: Float
         get() = when (archetype) {
-            EnemyArchetype.BOT_OPERATOR -> 1.78f
-            EnemyArchetype.ZOMBIE -> 1.76f
+            EnemyArchetype.BOT_OPERATOR -> 1.80f
+            EnemyArchetype.ZOMBIE -> 1.78f
             EnemyArchetype.BOSS_ZOMBIE -> 2.18f
             EnemyArchetype.DRONE -> 0.56f
             EnemyArchetype.BOSS_DRONE -> 0.88f
@@ -134,6 +151,7 @@ data class AiTickOutput(
     val playerHits: List<PlayerDamageEvent>,
     val telegraphStartedIds: List<String>,
     val shotsFiredIds: List<String>,
+    val behindTelegraphIds: List<String> = emptyList(),
 )
 
 data class RaycastHitResult(
@@ -147,12 +165,12 @@ data class RaycastHitResult(
 )
 
 /**
- * 60 Hz World-Space Combat AI & Exact 3D Raycast Hit Detection Engine.
+ * 60 Hz World-Space Combat AI & Exact 3D Multi-Zone Raycast Hit Detection Engine.
  *
- * - Enemies spawn in a 360° ring (9m..14m) with AT LEAST 1 inside forward 70° view.
- * - Bots actively advance into 4.5m..8.5m, strafe left/right, reposition on hit, telegraph 0.75s, and fire projectiles.
- * - Zombies actively shamble/sprint straight down to 1.8m melee strike range and lunge!
- * - Drones orbit smooth 3D figure-8 flight paths at -0.2m..+1.5m altitude and dive into 4m..9m before firing.
+ * - First 2 enemies ALWAYS spawn inside player's live forward 55° cone (7m..10m).
+ * - Remaining enemies spread smoothly ±75°..±140° (never dropped directly behind at start!).
+ * - Fair BGMI/Light Wars pacing: max 1 simultaneous attacker, 6–10 HP @ 60% accuracy (RECRUIT),
+ *   visible 1.0s telegraph (1.1s behind-player warning), and 3.0s spawn grace period!
  * - Pure Kotlin (100% JUnit testable without Android Context).
  */
 class ArmaxEnemyAiEngine(
@@ -162,40 +180,68 @@ class ArmaxEnemyAiEngine(
     private var nextEnemySeq: Int = 1
 
     companion object {
-        const val TELEGRAPH_DURATION_SEC = 0.75f
+        const val TELEGRAPH_DURATION_SEC = 1.0f
+        const val BEHIND_TELEGRAPH_DURATION_SEC = 1.1f
+        const val GRACE_PERIOD_SEC = 3.0f
+        const val MAX_SIMULTANEOUS_ATTACKERS = 1
         const val STAGGER_DURATION_SEC = 0.28f
         const val HIT_FLASH_DURATION_SEC = 0.09f
         const val DEATH_DURATION_SEC = 0.85f
         const val ZOMBIE_MELEE_STOP_METERS = 1.8f
-        const val AIM_ASSIST_PADDING = 1.12f // +12% mobile AR feel
+        const val AIM_ASSIST_PADDING = 1.15f // +15% mobile AR responsiveness
         private val BOT_CALLSIGNS = listOf(
             "VIPER_04", "KESTREL", "NOMAD_7", "PHANTOM", "REAPER_X", "SPECTRE", "IRON_9", "STRIKER",
         )
     }
 
-    /** Spawn a full tactical bot squad (FFA/TDM/BR) with guaranteed target inside forward 70° cone. */
-    fun spawnBotSquad(count: Int, teamMode: Boolean = false): List<ActiveWorldEnemy> {
-        val safeCount = count.coerceIn(1, 8)
-        return (0 until safeCount).map { idx ->
-            // Slot 0 ALWAYS spawns inside forward ±22° (action starts immediately!)
-            val angleDeg = if (idx == 0) {
-                (rng.nextFloat() * 34f) - 17f
-            } else {
-                (idx * (360f / safeCount) + (rng.nextFloat() * 24f - 12f)) % 360f
-            }
-            val startDist = if (idx == 0) 9.5f + rng.nextFloat() * 2.5f else 9.0f + rng.nextFloat() * 5.0f
-            spawnSingleBot(angleDeg, startDist, if (teamMode) 2 else 0)
+    /** Relative azimuth offsets: first 2 strictly inside forward ±25° cone, rest ±75°..±140°. */
+    private fun spawnOffsetDegForSlot(idx: Int, total: Int): Float = when (idx) {
+        0 -> -14f + rng.nextFloat() * 10f   // Left-center inside forward 55° cone
+        1 -> 6f + rng.nextFloat() * 14f     // Right-center inside forward 55° cone
+        else -> {
+            val side = if (idx % 2 == 0) -1f else 1f
+            val frac = ((idx - 2).toFloat() / (total - 2).coerceAtLeast(1)).coerceIn(0f, 1f)
+            side * (75f + frac * 65f)
         }
     }
 
-    fun spawnSingleBot(angleDeg: Float? = null, startDistMeters: Float? = null, teamIndex: Int = 0): ActiveWorldEnemy {
+    /** Spawn a tactical bot squad anchored relative to the player's CURRENT forward camera yaw! */
+    fun spawnBotSquad(
+        count: Int,
+        teamMode: Boolean = false,
+        playerYawDeg: Float = 0f,
+        enemyTeamIndex: Int = 2,
+    ): List<ActiveWorldEnemy> {
+        val safeCount = count.coerceIn(1, 8)
+        return (0 until safeCount).map { idx ->
+            val offsetDeg = spawnOffsetDegForSlot(idx, safeCount)
+            val startDist = if (idx < 2) 7.0f + rng.nextFloat() * 3.0f else 8.5f + rng.nextFloat() * 4.5f
+            spawnSingleBot(
+                angleDeg = playerYawDeg + offsetDeg,
+                startDistMeters = startDist,
+                teamIndex = if (teamMode) enemyTeamIndex else 0,
+            )
+        }
+    }
+
+    fun spawnSingleBot(
+        angleDeg: Float? = null,
+        startDistMeters: Float? = null,
+        teamIndex: Int = 0,
+        playerYawDeg: Float = 0f,
+    ): ActiveWorldEnemy {
         val seq = nextEnemySeq++
-        val az = angleDeg ?: ((rng.nextFloat() * 300f) - 150f)
-        val dist = startDistMeters ?: (9.5f + rng.nextFloat() * 4.5f)
+        val az = angleDeg ?: (playerYawDeg + ((rng.nextFloat() * 150f) - 75f))
+        val dist = startDistMeters ?: (7.5f + rng.nextFloat() * 3.5f)
         val rad = az * (PI.toFloat() / 180f)
+        val label = when (teamIndex) {
+            1 -> "RED BOT"
+            2 -> "BLUE BOT"
+            else -> BOT_CALLSIGNS[seq % BOT_CALLSIGNS.size]
+        }
         return ActiveWorldEnemy(
             id = "bot_$seq",
-            name = BOT_CALLSIGNS[seq % BOT_CALLSIGNS.size],
+            name = label,
             archetype = EnemyArchetype.BOT_OPERATOR,
             teamIndex = teamIndex,
             hp = 100,
@@ -204,59 +250,59 @@ class ArmaxEnemyAiEngine(
             worldY = -1.25f,
             worldZ = -cos(rad) * dist,
             strafeSign = if (rng.nextBoolean()) 1f else -1f,
-            strafeTimerSec = 1.1f + rng.nextFloat() * 1.4f,
-            attackCooldownSec = 1.6f + rng.nextFloat() * 1.6f,
-            preferredRangeMin = 4.5f,
-            preferredRangeMax = 8.5f,
-            moveSpeedMps = 2.0f + rng.nextFloat() * 0.7f,
+            strafeTimerSec = 1.3f + rng.nextFloat() * 1.4f,
+            attackCooldownSec = 2.2f + rng.nextFloat() * 1.2f,
+            preferredRangeMin = 5.0f,
+            preferredRangeMax = 9.0f,
+            moveSpeedMps = 1.9f + rng.nextFloat() * 0.6f,
         )
     }
 
-    /** Spawn a Zombie wave across 360° with guaranteed forward zombie at ~10m. */
-    fun spawnZombieWave(wave: Int): List<ActiveWorldEnemy> {
+    /** Spawn a Zombie wave relative to player's live facing angle (first 2 right in front at 7m..10m!). */
+    fun spawnZombieWave(wave: Int, playerYawDeg: Float = 0f): List<ActiveWorldEnemy> {
         val safeWave = wave.coerceAtLeast(1)
         val count = (3 + safeWave).coerceAtMost(8)
         val hasBoss = safeWave % 3 == 0
         return (0 until count).map { idx ->
             val seq = nextEnemySeq++
-            val angleDeg = if (idx == 0) (rng.nextFloat() * 28f - 14f) else idx * (360f / count)
-            val rad = angleDeg * (PI.toFloat() / 180f)
-            val dist = if (idx == 0) 9.5f else 9.0f + (idx % 4) * 1.6f
-            val isBoss = hasBoss && idx == count - 1
-            val maxHp = if (isBoss) 280 + safeWave * 45 else 90 + safeWave * 16
+            val offsetDeg = spawnOffsetDegForSlot(idx, count)
+            val rad = (playerYawDeg + offsetDeg) * (PI.toFloat() / 180f)
+            val dist = if (idx < 2) 7.5f + idx * 1.8f else 9.0f + (idx % 3) * 1.4f
+            val isBoss = hasBoss && idx == 0
+            val maxHp = if (isBoss) 260 + safeWave * 40 else 85 + safeWave * 14
             ActiveWorldEnemy(
                 id = if (isBoss) "bz_${safeWave}_$seq" else "z_${safeWave}_$seq",
-                name = if (isBoss) "BOSS BRUTE" else "INFECTED",
+                name = if (isBoss) "BOSS ZOMBIE" else "ZOMBIE",
                 archetype = if (isBoss) EnemyArchetype.BOSS_ZOMBIE else EnemyArchetype.ZOMBIE,
                 hp = maxHp,
                 maxHp = maxHp,
                 worldX = sin(rad) * dist,
                 worldY = -1.25f,
                 worldZ = -cos(rad) * dist,
-                attackCooldownSec = 1.0f + rng.nextFloat() * 0.6f,
+                attackCooldownSec = 1.4f + rng.nextFloat() * 0.6f,
                 preferredRangeMin = ZOMBIE_MELEE_STOP_METERS,
                 preferredRangeMax = ZOMBIE_MELEE_STOP_METERS,
-                moveSpeedMps = if (isBoss) 1.05f else (1.35f + safeWave * 0.12f).coerceAtMost(2.8f),
+                moveSpeedMps = if (isBoss) 1.05f else (1.30f + safeWave * 0.10f).coerceAtMost(2.5f),
             )
         }
     }
 
-    /** Spawn a Drone wave orbiting in 3D figure-8 paths at -0.2m..+1.5m altitude. */
-    fun spawnDroneWave(wave: Int): List<ActiveWorldEnemy> {
+    /** Spawn a Drone wave orbiting in 3D space (first 2 inside forward 55° cone at 6.5m..9.5m!). */
+    fun spawnDroneWave(wave: Int, playerYawDeg: Float = 0f): List<ActiveWorldEnemy> {
         val safeWave = wave.coerceAtLeast(1)
         val isBossWave = safeWave % 5 == 0
         val count = if (isBossWave) 2 else (2 + safeWave / 2).coerceAtMost(6)
         return (0 until count).map { idx ->
             val seq = nextEnemySeq++
             val isBoss = isBossWave && idx == 0
-            val angleDeg = if (idx == 0) (rng.nextFloat() * 24f - 12f) else idx * (360f / count)
-            val rad = angleDeg * (PI.toFloat() / 180f)
-            val dist = if (isBoss) 8.5f else 6.5f + (idx % 3) * 2.0f
-            val alt = if (isBoss) 0.85f else (-0.10f + (idx % 3) * 0.65f).coerceIn(-0.2f, 1.5f)
-            val maxHp = if (isBoss) 420 + safeWave * 50 else 80 + safeWave * 14
+            val offsetDeg = spawnOffsetDegForSlot(idx, count)
+            val rad = (playerYawDeg + offsetDeg) * (PI.toFloat() / 180f)
+            val dist = if (isBoss) 8.0f else if (idx < 2) 6.5f + idx * 1.6f else 6.8f + (idx % 3) * 1.4f
+            val alt = if (isBoss) 0.75f else (0.05f + (idx % 3) * 0.45f).coerceIn(-0.1f, 1.3f)
+            val maxHp = if (isBoss) 380 + safeWave * 45 else 75 + safeWave * 12
             ActiveWorldEnemy(
                 id = if (isBoss) "bd_${safeWave}_$seq" else "dr_${safeWave}_$seq",
-                name = if (isBoss) "APEX DRONE BOSS" else "RECON DRONE",
+                name = if (isBoss) "BOSS DRONE" else "DRONE",
                 archetype = if (isBoss) EnemyArchetype.BOSS_DRONE else EnemyArchetype.DRONE,
                 hp = maxHp,
                 maxHp = maxHp,
@@ -265,10 +311,10 @@ class ArmaxEnemyAiEngine(
                 worldZ = -cos(rad) * dist,
                 orbitAngleRad = rad,
                 strafeSign = if (idx % 2 == 0) 1f else -1f,
-                attackCooldownSec = 1.8f + rng.nextFloat() * 1.4f,
-                preferredRangeMin = 4.2f,
-                preferredRangeMax = 8.8f,
-                moveSpeedMps = if (isBoss) 1.5f else 2.4f,
+                attackCooldownSec = 2.4f + rng.nextFloat() * 1.2f,
+                preferredRangeMin = 4.5f,
+                preferredRangeMax = 9.5f,
+                moveSpeedMps = if (isBoss) 1.45f else 2.2f,
                 shieldUp = isBoss,
             )
         }
@@ -279,13 +325,19 @@ class ArmaxEnemyAiEngine(
         enemies: List<ActiveWorldEnemy>,
         projectiles: List<EnemyProjectile>,
         dtSec: Float,
+        config: EnemyDifficultyConfig = EnemyDifficultyConfig.RECRUIT,
+        gracePeriodRemainingSec: Float = 0f,
+        playerYawDeg: Float = 0f,
     ): AiTickOutput {
         val dt = dtSec.coerceIn(0.001f, 0.05f)
+        val inGrace = gracePeriodRemainingSec > 0f
         val nextEnemies = ArrayList<ActiveWorldEnemy>(enemies.size)
         val nextProjectiles = ArrayList<EnemyProjectile>(projectiles.size + 2)
         val playerHits = mutableListOf<PlayerDamageEvent>()
         val telegraphStarted = mutableListOf<String>()
+        val behindTelegraphs = mutableListOf<String>()
         val shotsFired = mutableListOf<String>()
+        var activeTelegraphCount = enemies.count { it.isAlive && it.isTelegraphing }
 
         for (raw in enemies) {
             val hitFlash = (raw.hitFlashTimerSec - dt).coerceAtLeast(0f)
@@ -347,25 +399,42 @@ class ArmaxEnemyAiEngine(
                 }
             }
 
+            // Relative angle from player's live camera forward yaw to this enemy
+            val atkWorldDeg = attackerAngleDeg(raw.worldX, raw.worldZ)
+            val relAngleDeg = ((atkWorldDeg - playerYawDeg + 540f) % 360f) - 180f
+            val isBehindPlayer = abs(relAngleDeg) > 65f
+            val requiredTelegraphSec = if (isBehindPlayer) config.behindTelegraphDurationSec else config.telegraphDurationSec
+
             when (raw.archetype) {
                 EnemyArchetype.BOT_OPERATOR -> {
                     when {
                         state == EnemyAiState.TELEGRAPHING -> {
                             teleTimer += dt
-                            // Hold still briefly while aiming telegraph
-                            if (teleTimer >= TELEGRAPH_DURATION_SEC) {
-                                shotsFired += raw.id
-                                nextProjectiles += spawnProjectile(raw, x, y + 1.22f, z, damage = 9, speed = 15.5f, isPlasma = false)
+                            if (teleTimer >= requiredTelegraphSec) {
+                                activeTelegraphCount = (activeTelegraphCount - 1).coerceAtLeast(0)
+                                if (!inGrace) {
+                                    shotsFired += raw.id
+                                    val dmgRange = (config.projectileDamageMax - config.projectileDamageMin).coerceAtLeast(1)
+                                    val shotDmg = config.projectileDamageMin + rng.nextInt(dmgRange + 1)
+                                    nextProjectiles += spawnProjectile(
+                                        raw, x, y + 1.22f, z,
+                                        damage = shotDmg,
+                                        speed = 15.0f,
+                                        isPlasma = false,
+                                        accuracy = config.enemyAccuracy,
+                                    )
+                                }
                                 state = EnemyAiState.STRAFING
                                 teleTimer = 0f
-                                atkCd = 1.9f + rng.nextFloat() * 1.3f
+                                val cdSpan = (config.attackCooldownMaxSec - config.attackCooldownMinSec).coerceAtLeast(0.1f)
+                                atkCd = config.attackCooldownMinSec + rng.nextFloat() * cdSpan
                                 strafeSign = -strafeSign
                             }
                         }
                         dist > raw.preferredRangeMax -> {
                             state = EnemyAiState.ADVANCING
-                            vx = dirX * raw.moveSpeedMps + rightX * strafeSign * 0.55f
-                            vz = dirZ * raw.moveSpeedMps + rightZ * strafeSign * 0.55f
+                            vx = dirX * raw.moveSpeedMps + rightX * strafeSign * 0.50f
+                            vz = dirZ * raw.moveSpeedMps + rightZ * strafeSign * 0.50f
                         }
                         dist < raw.preferredRangeMin -> {
                             state = EnemyAiState.STRAFING
@@ -374,14 +443,16 @@ class ArmaxEnemyAiEngine(
                         }
                         else -> {
                             state = EnemyAiState.STRAFING
-                            vx = rightX * strafeSign * raw.moveSpeedMps * 0.82f
-                            vz = rightZ * strafeSign * raw.moveSpeedMps * 0.82f
+                            vx = rightX * strafeSign * raw.moveSpeedMps * 0.80f
+                            vz = rightZ * strafeSign * raw.moveSpeedMps * 0.80f
                         }
                     }
-                    if (state != EnemyAiState.TELEGRAPHING && atkCd <= 0f && dist <= 13.5f) {
+                    if (state != EnemyAiState.TELEGRAPHING && atkCd <= 0f && dist <= 13.5f && activeTelegraphCount < MAX_SIMULTANEOUS_ATTACKERS) {
                         state = EnemyAiState.TELEGRAPHING
                         teleTimer = 0f
+                        activeTelegraphCount += 1
                         telegraphStarted += raw.id
+                        if (isBehindPlayer) behindTelegraphs += raw.id
                     }
                     x += vx * dt
                     z += vz * dt
@@ -396,59 +467,81 @@ class ArmaxEnemyAiEngine(
                         x += vx * dt
                         z += vz * dt
                         walkPhase += raw.moveSpeedMps * dt * 4.8f
+                    } else if (state == EnemyAiState.TELEGRAPHING) {
+                        teleTimer += dt
+                        walkPhase += dt * 7.5f
+                        if (teleTimer >= requiredTelegraphSec) {
+                            activeTelegraphCount = (activeTelegraphCount - 1).coerceAtLeast(0)
+                            if (!inGrace) {
+                                val meleeDmg = if (raw.isBoss) config.projectileDamageMax + 4 else config.projectileDamageMax
+                                playerHits += PlayerDamageEvent(
+                                    damage = meleeDmg,
+                                    attackerId = raw.id,
+                                    attackerWorldX = x,
+                                    attackerWorldZ = z,
+                                    isMelee = true,
+                                )
+                            }
+                            state = EnemyAiState.ATTACKING
+                            teleTimer = 0f
+                            atkCd = config.attackCooldownMinSec * 0.72f
+                        }
                     } else {
                         state = EnemyAiState.ATTACKING
-                        walkPhase += dt * 7.5f
-                        if (atkCd <= 0f) {
-                            playerHits += PlayerDamageEvent(
-                                damage = if (raw.isBoss) 18 else 10,
-                                attackerId = raw.id,
-                                attackerWorldX = x,
-                                attackerWorldZ = z,
-                                isMelee = true,
-                            )
-                            atkCd = if (raw.isBoss) 1.35f else 1.15f
+                        walkPhase += dt * 6.5f
+                        if (atkCd <= 0f && activeTelegraphCount < MAX_SIMULTANEOUS_ATTACKERS) {
+                            state = EnemyAiState.TELEGRAPHING
+                            teleTimer = 0f
+                            activeTelegraphCount += 1
+                            telegraphStarted += raw.id
+                            if (isBehindPlayer) behindTelegraphs += raw.id
                         }
                     }
                 }
 
                 EnemyArchetype.DRONE, EnemyArchetype.BOSS_DRONE -> {
-                    orbitAng += dt * strafeSign * (if (raw.isBoss) 0.34f else 0.56f)
+                    orbitAng += dt * strafeSign * (if (raw.isBoss) 0.34f else 0.52f)
                     if (state == EnemyAiState.TELEGRAPHING) {
                         teleTimer += dt
-                        // Subtle hover lock while charging red eye laser
                         vy = sin(orbitAng * 3.0f) * 0.2f
-                        if (teleTimer >= TELEGRAPH_DURATION_SEC) {
-                            shotsFired += raw.id
-                            nextProjectiles += spawnProjectile(
-                                raw, x, y, z,
-                                damage = if (raw.isBoss) 14 else 8,
-                                speed = 13.5f,
-                                isPlasma = true,
-                            )
+                        if (teleTimer >= requiredTelegraphSec) {
+                            activeTelegraphCount = (activeTelegraphCount - 1).coerceAtLeast(0)
+                            if (!inGrace) {
+                                shotsFired += raw.id
+                                val shotDmg = if (raw.isBoss) config.projectileDamageMax + 2 else config.projectileDamageMin + 2
+                                nextProjectiles += spawnProjectile(
+                                    raw, x, y, z,
+                                    damage = shotDmg,
+                                    speed = 13.0f,
+                                    isPlasma = true,
+                                    accuracy = config.enemyAccuracy,
+                                )
+                            }
                             state = EnemyAiState.STRAFING
                             teleTimer = 0f
-                            atkCd = if (raw.isBoss) 2.1f else 2.6f
+                            val cdSpan = (config.attackCooldownMaxSec - config.attackCooldownMinSec).coerceAtLeast(0.1f)
+                            atkCd = config.attackCooldownMinSec + rng.nextFloat() * cdSpan
                         }
                     } else {
-                        // Figure-8 curved flight spline diving smoothly into 4m..9m
-                        val desiredDist = (6.4f + sin(orbitAng * 2.0f) * 2.2f).coerceIn(4.0f, 9.0f)
+                        val desiredDist = (6.6f + sin(orbitAng * 2.0f) * 2.2f).coerceIn(4.5f, 9.5f)
                         val targetX = sin(orbitAng) * desiredDist
                         val targetZ = -cos(orbitAng) * desiredDist
-                        val targetY = (0.55f + sin(orbitAng * 2.0f) * 0.65f + (if (raw.isBoss) 0.30f else 0f)).coerceIn(-0.2f, 1.5f)
+                        val targetY = (0.55f + sin(orbitAng * 2.0f) * 0.55f + (if (raw.isBoss) 0.25f else 0f)).coerceIn(-0.15f, 1.4f)
                         vx = (targetX - x) * 2.4f
                         vy = (targetY - y) * 2.4f
                         vz = (targetZ - z) * 2.4f
                         x += vx * dt
                         y += vy * dt
                         z += vz * dt
-                        if (atkCd <= 0f) {
+                        if (atkCd <= 0f && activeTelegraphCount < MAX_SIMULTANEOUS_ATTACKERS) {
                             state = EnemyAiState.TELEGRAPHING
                             teleTimer = 0f
+                            activeTelegraphCount += 1
                             telegraphStarted += raw.id
+                            if (isBehindPlayer) behindTelegraphs += raw.id
                         }
                     }
-                    walkPhase += dt * 14f // rotor spin phase
+                    walkPhase += dt * 14f
                 }
             }
 
@@ -481,13 +574,15 @@ class ArmaxEnemyAiEngine(
             val nz = p.z + p.vz * dt
             val distToPlayer = sqrt(nx * nx + ny * ny + nz * nz)
             if (distToPlayer <= 0.65f) {
-                playerHits += PlayerDamageEvent(
-                    damage = p.damage,
-                    attackerId = p.attackerId,
-                    attackerWorldX = p.attackerWorldX,
-                    attackerWorldZ = p.attackerWorldZ,
-                    isMelee = false,
-                )
+                if (!inGrace) {
+                    playerHits += PlayerDamageEvent(
+                        damage = p.damage,
+                        attackerId = p.attackerId,
+                        attackerWorldX = p.attackerWorldX,
+                        attackerWorldZ = p.attackerWorldZ,
+                        isMelee = false,
+                    )
+                }
                 continue
             }
             nextProjectiles += p.copy(x = nx, y = ny, z = nz, ageSec = age)
@@ -499,6 +594,7 @@ class ArmaxEnemyAiEngine(
             playerHits = playerHits,
             telegraphStartedIds = telegraphStarted,
             shotsFiredIds = shotsFired,
+            behindTelegraphIds = behindTelegraphs,
         )
     }
 
@@ -508,9 +604,19 @@ class ArmaxEnemyAiEngine(
         damage: Int,
         speed: Float,
         isPlasma: Boolean,
+        accuracy: Float = 0.60f,
     ): EnemyProjectile {
-        // Target player chest/eye at (0, 0, 0)
-        val dx = -sx; val dy = -sy; val dz = -sz
+        // 60% accuracy on RECRUIT so glowing tracer/plasma bolts visibly whiz past you!
+        val isOnTarget = rng.nextFloat() <= accuracy.coerceIn(0.1f, 1.0f)
+        val missSign = if (rng.nextBoolean()) 1f else -1f
+        val missSide = if (isOnTarget) 0f else missSign * (1.15f + rng.nextFloat() * 0.70f)
+        val lenH = sqrt(sx * sx + sz * sz).coerceAtLeast(0.01f)
+        val rightX = -sz / lenH
+        val rightZ = sx / lenH
+        val tx = rightX * missSide
+        val ty = if (isOnTarget) 0f else (rng.nextFloat() * 0.6f - 0.3f)
+        val tz = rightZ * missSide
+        val dx = tx - sx; val dy = ty - sy; val dz = tz - sz
         val len = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.01f)
         return EnemyProjectile(
             id = nextProjectileId++,
@@ -597,9 +703,10 @@ class ArmaxEnemyAiEngine(
                 continue
             }
 
-            // 3. Torso / Body vertical capsule check
-            val capBottomY = if (e.archetype == EnemyArchetype.DRONE || e.archetype == EnemyArchetype.BOSS_DRONE) e.worldY - 0.10f else e.worldY + 0.18f
-            val capTopY = if (e.archetype == EnemyArchetype.DRONE || e.archetype == EnemyArchetype.BOSS_DRONE) e.worldY + 0.14f else e.worldY + e.totalHeight - 0.25f
+            // 3. Torso / Body vertical capsule check (1.0x)
+            val isDrone = e.archetype == EnemyArchetype.DRONE || e.archetype == EnemyArchetype.BOSS_DRONE
+            val capBottomY = if (isDrone) e.worldY - 0.10f else e.worldY + 0.72f
+            val capTopY = if (isDrone) e.worldY + 0.14f else e.worldY + e.totalHeight - 0.34f
             val bodyT = intersectRayVerticalCapsule(
                 rayOriginX, rayOriginY, rayOriginZ, dx, dy, dz,
                 e.worldX, capBottomY, capTopY, e.worldZ,
@@ -616,6 +723,34 @@ class ArmaxEnemyAiEngine(
                     hitY = rayOriginY + dy * bodyT,
                     hitZ = rayOriginZ + dz * bodyT,
                 )
+                continue
+            }
+
+            // 4. Limbs hitbox check (0.75x — lower legs & outer arms for humanoids)
+            if (!isDrone) {
+                val legT = intersectRayVerticalCapsule(
+                    rayOriginX, rayOriginY, rayOriginZ, dx, dy, dz,
+                    e.worldX, e.worldY + 0.04f, e.worldY + 0.72f, e.worldZ,
+                    e.bodyRadius * 1.15f * AIM_ASSIST_PADDING,
+                )
+                val armT = intersectRayVerticalCapsule(
+                    rayOriginX, rayOriginY, rayOriginZ, dx, dy, dz,
+                    e.worldX, e.worldY + 0.82f, e.worldY + e.totalHeight - 0.38f, e.worldZ,
+                    e.bodyRadius * 1.48f * AIM_ASSIST_PADDING,
+                )
+                val limbT = listOfNotNull(legT, armT).minOrNull()
+                if (limbT != null && limbT < bestDist) {
+                    bestDist = limbT
+                    closest = RaycastHitResult(
+                        enemyId = e.id,
+                        enemyName = e.name,
+                        zone = EnemyHitZone.LIMBS,
+                        distanceMeters = limbT,
+                        hitX = rayOriginX + dx * limbT,
+                        hitY = rayOriginY + dy * limbT,
+                        hitZ = rayOriginZ + dz * limbT,
+                    )
+                }
             }
         }
         return closest

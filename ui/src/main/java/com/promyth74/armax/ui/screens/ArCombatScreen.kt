@@ -293,17 +293,33 @@ fun ArCombatScreen(
     // Active 3D World-Space AI Enemies (Bots for FFA/TDM/BR, Drones, Zombies) & Projectiles
     var currentWave by remember { mutableIntStateOf(1) }
     val enemyAiEngine = remember { ArmaxEnemyAiEngine() }
-    val spawnInitialEnemies: () -> List<ActiveWorldEnemy> = remember(mode) {
-        {
+    val modeAllowsDbno = squadMode != SquadSizeMode.SOLO &&
+        (mode == GameMode.LAN_TDM || mode == GameMode.BATTLE_ROYALE)
+    val difficultyConfig = remember(settings.difficulty) {
+        com.promyth74.armax.gameplay.EnemyDifficultyConfig(
+            projectileDamageMin = settings.difficulty.projectileDamageMin,
+            projectileDamageMax = settings.difficulty.projectileDamageMax,
+            enemyAccuracy = settings.difficulty.enemyAccuracy,
+            attackCooldownMinSec = settings.difficulty.attackCooldownMinSec,
+            attackCooldownMaxSec = settings.difficulty.attackCooldownMaxSec,
+            telegraphDurationSec = settings.difficulty.telegraphDurationSec,
+            behindTelegraphDurationSec = 1.1f,
+        )
+    }
+    val enemyTeamForTdm = if (settings.myTeamColor == TeamColor.BLUE) 1 else 2
+    val spawnInitialEnemies: (Float) -> List<ActiveWorldEnemy> = remember(mode, settings.aiBotsEnabled, enemyTeamForTdm) {
+        { yawDeg ->
             when (mode) {
-                GameMode.SOLO_DRONES -> enemyAiEngine.spawnDroneWave(1)
-                GameMode.ZOMBIE_WAVE -> enemyAiEngine.spawnZombieWave(1)
-                GameMode.LAN_TDM -> enemyAiEngine.spawnBotSquad(count = 4, teamMode = true)
-                else -> enemyAiEngine.spawnBotSquad(count = 5, teamMode = false)
+                GameMode.SOLO_DRONES -> enemyAiEngine.spawnDroneWave(1, playerYawDeg = yawDeg)
+                GameMode.ZOMBIE_WAVE -> enemyAiEngine.spawnZombieWave(1, playerYawDeg = yawDeg)
+                GameMode.LAN_TDM -> if (settings.aiBotsEnabled) enemyAiEngine.spawnBotSquad(count = 4, teamMode = true, playerYawDeg = yawDeg, enemyTeamIndex = enemyTeamForTdm) else emptyList()
+                else -> if (settings.aiBotsEnabled) enemyAiEngine.spawnBotSquad(count = 5, teamMode = false, playerYawDeg = yawDeg) else emptyList()
             }
         }
     }
-    var worldEnemies by remember { mutableStateOf(spawnInitialEnemies()) }
+    var worldEnemies by remember { mutableStateOf(spawnInitialEnemies(0f)) }
+    var didAnchorInitialSpawn by remember { mutableStateOf(false) }
+    var gracePeriodSec by remember { mutableFloatStateOf(ArmaxEnemyAiEngine.GRACE_PERIOD_SEC) }
     var enemyProjectiles by remember { mutableStateOf<List<EnemyProjectile>>(emptyList()) }
     val rayOriginBuf = remember { FloatArray(3) }
     val rayDirBuf = remember { FloatArray(3) }
@@ -711,7 +727,20 @@ fun ArCombatScreen(
                 vitals = CombatRules.tickBoostRegen(vitals, 1f)
             }
 
-            // DBNO 30-second bleed-out
+            // Out-of-combat Shield Regen: +8/sec after 6 seconds without taking damage!
+            val nowUpMs = SystemClock.uptimeMillis()
+            if (!vitals.isDbno && !vitals.isEliminated && vitals.shield < 50 && (nowUpMs - lastDamagedMs) >= 6000L) {
+                vitals = vitals.copy(shield = (vitals.shield + 8).coerceAtMost(50))
+            }
+
+            // Clean 3-second Respawn in FFA / TDM (never DBNO in Solo/FFA!)
+            if (vitals.isEliminated && respawnCountdownSec == 0 && (mode == GameMode.FREE_FOR_ALL || mode == GameMode.LAN_TDM)) {
+                vitals = CombatantVitals(hp = 100, shield = 50, boost = 0)
+                gracePeriodSec = ArmaxEnemyAiEngine.GRACE_PERIOD_SEC
+                activePingBanner = "RESPAWNED · 3s SPAWN SHIELD!"
+            }
+
+            // DBNO 30-second bleed-out (only active in Duo/Squad TDM & BR)
             if (vitals.isDbno) {
                 vitals = CombatRules.tickDbnoBleed(vitals, 1000L)
                 if (vitals.isEliminated) {
@@ -732,7 +761,7 @@ fun ArCombatScreen(
                     vitals = CombatRules.applyZoneDamage(
                         current = vitals,
                         dpsDamage = brZone.damagePerSecond,
-                        supportsDbno = squadMode != SquadSizeMode.SOLO,
+                        supportsDbno = modeAllowsDbno,
                     )
                 }
             }
@@ -747,8 +776,8 @@ fun ArCombatScreen(
         }
     }
 
-    // 60 Hz World-Space Combat AI, Attack Telegraphs, Projectiles & Player Damage Loop
-    LaunchedEffect(matchEnded, mode) {
+    // 60 Hz World-Space Combat AI, Forward-Cone Anchor, Grace Period, Fair Attacks & Projectiles
+    LaunchedEffect(matchEnded, mode, difficultyConfig, settings.aiBotsEnabled) {
         if (!matchEnded) {
             var lastAiMs = SystemClock.uptimeMillis()
             val targetBotCount = if (mode == GameMode.LAN_TDM) 4 else 5
@@ -758,46 +787,78 @@ fun ArCombatScreen(
                 val dtSec = ((nowMs - lastAiMs) / 1000f).coerceIn(0.008f, 0.05f)
                 lastAiMs = nowMs
 
+                val camYaw = fpsWeaponView?.getWorldCameraYawDeg() ?: 0f
+                // Re-anchor initial enemy wave relative to live player facing direction once camera attaches!
+                if (!didAnchorInitialSpawn && fpsWeaponView != null) {
+                    didAnchorInitialSpawn = true
+                    worldEnemies = spawnInitialEnemies(camYaw)
+                    gracePeriodSec = ArmaxEnemyAiEngine.GRACE_PERIOD_SEC
+                }
+
+                if (gracePeriodSec > 0f) {
+                    gracePeriodSec = (gracePeriodSec - dtSec).coerceAtLeast(0f)
+                }
+
                 if (vitals.isEliminated) continue
 
-                val tickOut = enemyAiEngine.tick(worldEnemies, enemyProjectiles, dtSec)
+                val tickOut = enemyAiEngine.tick(
+                    enemies = worldEnemies,
+                    projectiles = enemyProjectiles,
+                    dtSec = dtSec,
+                    config = difficultyConfig,
+                    gracePeriodRemainingSec = gracePeriodSec,
+                    playerYawDeg = camYaw,
+                )
                 var nextEnemies = tickOut.enemies
                 enemyProjectiles = tickOut.projectiles
 
-                if (tickOut.telegraphStartedIds.isNotEmpty()) {
+                if (tickOut.behindTelegraphIds.isNotEmpty()) {
+                    activePingBanner = "! ENEMY CHARGING BEHIND — TURN AROUND"
+                    playSfx("telegraph")
+                } else if (tickOut.telegraphStartedIds.isNotEmpty()) {
                     val hasZ = nextEnemies.any { it.id in tickOut.telegraphStartedIds && (it.archetype == EnemyArchetype.ZOMBIE || it.archetype == EnemyArchetype.BOSS_ZOMBIE) }
                     playSfx(if (hasZ) "zombie" else "telegraph")
                 }
 
-                if (tickOut.playerHits.isNotEmpty() && !vitals.isDbno) {
-                    val camYaw = fpsWeaponView?.getWorldCameraYawDeg() ?: 0f
+                if (tickOut.playerHits.isNotEmpty() && !vitals.isDbno && gracePeriodSec <= 0f) {
                     tickOut.playerHits.forEach { hit ->
+                        val beforeElim = vitals.isEliminated
                         vitals = CombatRules.applyDamage(
                             current = vitals,
                             rawDamage = hit.damage,
                             nowMs = nowMs,
                             hitStunEnabled = false,
-                            supportsDbno = squadMode != SquadSizeMode.SOLO,
+                            supportsDbno = modeAllowsDbno,
                         )
                         val atkWorldDeg = enemyAiEngine.attackerAngleDeg(hit.attackerWorldX, hit.attackerWorldZ)
                         val relDeg = ((atkWorldDeg - camYaw + 540f) % 360f) - 180f
                         damageArrows += DamageIndicator(nowMs + hit.attackerId.hashCode(), relDeg, nowMs)
-                        screenShakeX = (if ((nowMs % 2L) == 0L) 1f else -1f) * 11f
-                        screenShakeY = 9f
+                        screenShakeX = (if ((nowMs % 2L) == 0L) 1f else -1f) * 9f
+                        screenShakeY = 7f
                         playSfx("damage")
                         hapticsEngine.triggerBodyHitTick(settings.vibrationEnabled, settings.vibrationIntensity)
+                        if (!beforeElim && vitals.isEliminated) {
+                            deaths += 1
+                            if (mode == GameMode.FREE_FOR_ALL || mode == GameMode.LAN_TDM) {
+                                respawnCountdownSec = 3
+                                activePingBanner = "ELIMINATED · RESPAWNING IN 3s..."
+                            } else {
+                                // Solo Zombie Survival, Drone Arena, or Solo BR -> clean Game Over + RETRY!
+                                finishMatch(false, 2)
+                            }
+                        }
                     }
                 }
 
-                // Replenish bots in FFA/TDM/BR or advance waves in Solo Drones / Zombie Horde
+                // Replenish bots (only when AI BOTS ON) or advance waves in Solo Drones / Zombie Horde
                 when (mode) {
                     GameMode.SOLO_DRONES -> {
                         if (nextEnemies.isEmpty()) {
                             currentWave += 1
-                            nextEnemies = enemyAiEngine.spawnDroneWave(currentWave)
+                            nextEnemies = enemyAiEngine.spawnDroneWave(currentWave, playerYawDeg = camYaw)
                             if (currentWave % 5 == 0) playSfx("boss")
                             activePingBanner = if (currentWave % 5 == 0) {
-                                "WARNING: ARMORED BOSS DRONE — WAVE $currentWave!"
+                                "WARNING: BOSS DRONE — WAVE $currentWave!"
                             } else {
                                 "DRONE WAVE $currentWave INCOMING!"
                             }
@@ -808,19 +869,26 @@ fun ArCombatScreen(
                             currentWave += 1
                             reserveAmmo += equippedWeapon.magazineSize * ZombieWaveEngine.waveAmmoRefillMultiplier(currentWave)
                             ammoInMag = equippedWeapon.magazineSize
-                            nextEnemies = enemyAiEngine.spawnZombieWave(currentWave)
+                            nextEnemies = enemyAiEngine.spawnZombieWave(currentWave, playerYawDeg = camYaw)
                             playSfx("zombie")
                             activePingBanner = "WAVE $currentWave · AMMO REFILLED!"
                         }
                     }
                     else -> {
-                        val aliveOrDying = nextEnemies.size
-                        if (aliveOrDying < targetBotCount) {
-                            val missing = targetBotCount - aliveOrDying
-                            val extra = (0 until missing).map {
-                                enemyAiEngine.spawnSingleBot(teamIndex = if (mode == GameMode.LAN_TDM) 2 else 0)
+                        if (settings.aiBotsEnabled) {
+                            val aliveOrDying = nextEnemies.size
+                            if (aliveOrDying < targetBotCount) {
+                                val missing = targetBotCount - aliveOrDying
+                                val extra = (0 until missing).map {
+                                    enemyAiEngine.spawnSingleBot(
+                                        teamIndex = if (mode == GameMode.LAN_TDM) enemyTeamForTdm else 0,
+                                        playerYawDeg = camYaw,
+                                    )
+                                }
+                                nextEnemies = nextEnemies + extra
                             }
-                            nextEnemies = nextEnemies + extra
+                        } else {
+                            nextEnemies = emptyList()
                         }
                     }
                 }
@@ -2799,7 +2867,10 @@ fun ArCombatScreen(
                         currentWave = 1
                         matchSecondsLeft = settings.matchTimerSeconds
                         vitals = CombatantVitals(hp = 100, shield = 50, boost = 0)
-                        worldEnemies = spawnInitialEnemies()
+                        val rematchYaw = fpsWeaponView?.getWorldCameraYawDeg() ?: 0f
+                        didAnchorInitialSpawn = false
+                        gracePeriodSec = ArmaxEnemyAiEngine.GRACE_PERIOD_SEC
+                        worldEnemies = spawnInitialEnemies(rematchYaw)
                         enemyProjectiles = emptyList()
                         brZone = BrSafeZoneEngine.initialZone(settings.brArenaRadiusMeters, timerOnlyBr)
                         showSafetyBanner = settings.safetyBoundaryAlerts

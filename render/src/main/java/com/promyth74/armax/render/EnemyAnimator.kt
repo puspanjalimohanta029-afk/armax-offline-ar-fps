@@ -126,37 +126,44 @@ object EnemyAnimator {
                     setEntityEmissive(rm, e, 0f, 0f, 0f)
                 }
             }
-            // Team trim & visor colors
+            // Team trim & visor colors (high-contrast emissives so enemies never blend into grass or walls!)
             val (tr, tg, tb) = when (obj.teamIndex) {
-                1 -> Triple(1.0f, 0.18f, 0.22f) // Red team
-                2 -> Triple(0.16f, 0.62f, 1.0f) // Blue team
+                1 -> Triple(1.0f, 0.14f, 0.18f) // Red team armor trim
+                2 -> Triple(0.12f, 0.58f, 1.0f) // Blue team armor trim
                 else -> when (obj.kind) {
-                    WorldEntityKind.ZOMBIE -> Triple(0.45f, 0.96f, 0.15f)
-                    WorldEntityKind.DRONE -> Triple(1.0f, 0.18f, 0.16f)
-                    else -> Triple(0.0f, 0.94f, 0.88f) // Cyan FFA Operator
+                    WorldEntityKind.ZOMBIE -> Triple(0.46f, 1.0f, 0.04f) // Toxic neon-green
+                    WorldEntityKind.DRONE -> Triple(1.0f, 0.22f, 0.10f)  // High-vis crimson
+                    else -> Triple(1.0f, 0.72f, 0.08f)                   // Bright amber FFA operator
                 }
             }
             if (rig.teamTrimEntity != 0) {
-                setEntityEmissive(rm, rig.teamTrimEntity, tr * 0.85f, tg * 0.85f, tb * 0.85f)
+                setEntityEmissive(rm, rig.teamTrimEntity, tr, tg, tb)
                 setEntityBaseColor(rm, rig.teamTrimEntity, tr, tg, tb, 1f)
             }
             if (rig.visorEntity != 0) {
                 if (obj.isTelegraphing) {
-                    // 0.75s Attack Telegraph charging bright crimson-orange!
-                    setEntityEmissive(rm, rig.visorEntity, 1.0f, 0.28f * telePulse, 0.04f)
-                    setEntityBaseColor(rm, rig.visorEntity, 1.0f, 0.36f * telePulse, 0.08f, 1f)
+                    // 1.0s (or 1.1s behind) Attack Telegraph charging bright crimson-orange!
+                    setEntityEmissive(rm, rig.visorEntity, 1.0f, 0.34f * telePulse, 0.02f)
+                    setEntityBaseColor(rm, rig.visorEntity, 1.0f, 0.42f * telePulse, 0.06f, 1f)
+                } else if (obj.kind == WorldEntityKind.ZOMBIE && obj.isBoss) {
+                    setEntityEmissive(rm, rig.visorEntity, 1.0f, 0.15f, 0.15f)
+                    setEntityBaseColor(rm, rig.visorEntity, 1.0f, 0.22f, 0.22f, 1f)
                 } else {
                     setEntityEmissive(rm, rig.visorEntity, tr, tg, tb)
                     setEntityBaseColor(rm, rig.visorEntity, tr, tg, tb, 1f)
                 }
             }
             if (rig.weakCoreEntity != 0) {
-                val coreGlow = if (obj.isTelegraphing || !obj.shieldUp) 1.0f else 0.35f
-                setEntityEmissive(rm, rig.weakCoreEntity, coreGlow, coreGlow * 0.20f, coreGlow * 0.12f)
+                val coreGlow = if (obj.isTelegraphing || !obj.shieldUp) 1.0f else 0.55f
+                if (obj.kind == WorldEntityKind.ZOMBIE) {
+                    setEntityEmissive(rm, rig.weakCoreEntity, 0.48f * coreGlow, 1.0f * coreGlow, 0.10f)
+                } else {
+                    setEntityEmissive(rm, rig.weakCoreEntity, coreGlow, coreGlow * 0.22f, coreGlow * 0.10f)
+                }
             }
-            // Subtle thruster ring glow
-            rig.rotorL?.entity?.let { if (it != 0) setEntityEmissive(rm, it, if (obj.isBoss) 0.9f else 0f, if (obj.isBoss) 0.45f else 0.72f, if (obj.isBoss) 0.05f else 0.68f) }
-            rig.rotorR?.entity?.let { if (it != 0) setEntityEmissive(rm, it, if (obj.isBoss) 0.9f else 0f, if (obj.isBoss) 0.45f else 0.72f, if (obj.isBoss) 0.05f else 0.68f) }
+            // Bright thruster ring glow
+            rig.rotorL?.entity?.let { if (it != 0) setEntityEmissive(rm, it, if (obj.isBoss) 1.0f else 0f, if (obj.isBoss) 0.55f else 0.92f, if (obj.isBoss) 0.06f else 0.86f) }
+            rig.rotorR?.entity?.let { if (it != 0) setEntityEmissive(rm, it, if (obj.isBoss) 1.0f else 0f, if (obj.isBoss) 0.55f else 0.92f, if (obj.isBoss) 0.06f else 0.86f) }
         }
     }
 

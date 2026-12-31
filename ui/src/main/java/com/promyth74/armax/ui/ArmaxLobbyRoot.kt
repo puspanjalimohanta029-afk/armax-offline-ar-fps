@@ -347,6 +347,14 @@ fun ArmaxLobbyRoot(
                                     onSelectMode = { selectedMode = it },
                                     squadMode = squadMode,
                                     onSelectSquadMode = { squadMode = it },
+                                    difficulty = settings.difficulty,
+                                    onSelectDifficulty = { lvl ->
+                                        scope.launch { settingsRepo.saveSettings(settings.copy(difficulty = lvl)) }
+                                    },
+                                    aiBotsEnabled = settings.aiBotsEnabled,
+                                    onToggleAiBots = { enabled ->
+                                        scope.launch { settingsRepo.saveSettings(settings.copy(aiBotsEnabled = enabled)) }
+                                    },
                                     equippedWeapon = equippedWeapon,
                                     skinTint = null,
                                     pbrSkin = activePbrSkin,

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promyth74.armax.core.ArmaxBrand
+import com.promyth74.armax.core.DifficultyLevel
 import com.promyth74.armax.core.GameMode
 import com.promyth74.armax.core.SquadSizeMode
 import com.promyth74.armax.core.WeaponModelAsset
@@ -54,8 +55,9 @@ import com.promyth74.armax.ui.theme.tacticalGlassPanel
  * Open, uncluttered BGMI 3D Hangar Lobby:
  * - Center ~60% stays COMPLETELY OPEN so the rotatable 3D Filament weapon stands out cleanly
  *   under warm amber key light & cool steel rim light (ZERO boxed card covering the weapon!).
- * - Bottom-left: Squad/Duo/Solo slots, QR/LAN Host/Join, 15s Calibration & HUD Editor shortcuts.
- * - Right side: Compact mode selector + Daily Challenges + bold Battleground Gold START CTA.
+ * - Left: ALL 5 primary modes simultaneously visible (FFA, TDM, BR, ZOMBIE SURVIVAL, DRONE ARENA)
+ *   plus Difficulty Selector (RECRUIT/VETERAN/NIGHTMARE) & AI BOTS ON/OFF toggle + Squad/LAN panel.
+ * - Right side: Daily Challenges + bold Battleground Gold START CTA.
  */
 @Composable
 fun MainLobbyContent(
@@ -63,6 +65,10 @@ fun MainLobbyContent(
     onSelectMode: (GameMode) -> Unit,
     squadMode: SquadSizeMode,
     onSelectSquadMode: (SquadSizeMode) -> Unit,
+    difficulty: DifficultyLevel = DifficultyLevel.RECRUIT,
+    onSelectDifficulty: (DifficultyLevel) -> Unit = {},
+    aiBotsEnabled: Boolean = true,
+    onToggleAiBots: (Boolean) -> Unit = {},
     equippedWeapon: WeaponModelAsset,
     skinTint: Color?,
     pbrSkin: KenneyPbrSkinPreset = KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL,
@@ -167,21 +173,20 @@ fun MainLobbyContent(
             )
         }
 
-        // LEFT FLOATING PANEL: Compact Mode Rail + Squad/LAN Ready Panel
+        // LEFT FLOATING PANEL: All 5 Primary Modes Simultaneously + Difficulty + AI Bots + Squad/LAN
         Column(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .width(198.dp)
+                .width(214.dp)
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .tacticalGlassPanel(cut = 6.dp, alpha = 0.74f, activeGoldCorners = true)
-                    .padding(7.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .tacticalGlassPanel(cut = 6.dp, alpha = 0.78f, activeGoldCorners = true)
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -192,77 +197,190 @@ fun MainLobbyContent(
                         text = "OPERATIONS",
                         color = BgmiColors.BattlegroundGold,
                         fontFamily = ArmaxFonts.HudChakra,
-                        fontSize = 9.sp,
+                        fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
+                        letterSpacing = 1.1.sp,
                     )
                     Text(
                         text = selectedMode.tag,
                         color = BgmiColors.GoldHighlight,
                         fontFamily = ArmaxFonts.HudChakra,
-                        fontSize = 8.sp,
+                        fontSize = 7.5.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    items(GameMode.entries) { mode ->
-                        val active = mode == selectedMode
+
+                // All 5 Primary Modes visible AT ONCE with ZERO clipping or hunting!
+                val primaryModes = listOf(
+                    Triple(GameMode.FREE_FOR_ALL, "FREE-FOR-ALL (FFA)", "01" to BgmiColors.BattlegroundGold),
+                    Triple(GameMode.LAN_TDM, "TEAM DEATHMATCH", "02" to BgmiColors.RareBlue),
+                    Triple(GameMode.BATTLE_ROYALE, "BATTLE ROYALE (BR)", "03" to Color(0xFFFF9800)),
+                    Triple(GameMode.ZOMBIE_WAVE, "ZOMBIE SURVIVAL", "☣" to Color(0xFF76FF03)),
+                    Triple(GameMode.SOLO_DRONES, "DRONE ARENA", "◈" to Color(0xFF00F5D4)),
+                )
+                primaryModes.forEach { (mode, displayTitle, badge) ->
+                    val (glyph, accent) = badge
+                    val active = mode == selectedMode
+                    val isZombie = mode == GameMode.ZOMBIE_WAVE
+                    val isDrone = mode == GameMode.SOLO_DRONES
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(ChamferedTacticalShape(3.dp))
+                            .background(
+                                when {
+                                    active && isZombie -> Color(0xFF76FF03).copy(alpha = 0.24f)
+                                    active && isDrone -> Color(0xFF00F5D4).copy(alpha = 0.22f)
+                                    active -> accent.copy(alpha = 0.22f)
+                                    isZombie -> Color(0xFF1A2A0A).copy(alpha = 0.72f)
+                                    else -> Color.Transparent
+                                },
+                            )
+                            .border(
+                                if (active || isZombie) 1.dp else 0.7.dp,
+                                when {
+                                    active -> accent
+                                    isZombie -> Color(0xFF76FF03).copy(alpha = 0.72f)
+                                    isDrone -> Color(0xFF00F5D4).copy(alpha = 0.45f)
+                                    else -> BgmiColors.PanelBorder.copy(alpha = 0.50f)
+                                },
+                                ChamferedTacticalShape(3.dp),
+                            )
+                            .clickable { onSelectMode(mode) }
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(ChamferedTacticalShape(3.dp))
-                                .background(
-                                    if (active) BgmiColors.BattlegroundGold.copy(alpha = 0.22f)
-                                    else Color.Transparent,
-                                )
-                                .border(
-                                    1.dp,
-                                    if (active) BgmiColors.BattlegroundGold else BgmiColors.PanelBorder.copy(alpha = 0.55f),
-                                    ChamferedTacticalShape(3.dp),
-                                )
-                                .clickable { onSelectMode(mode) }
-                                .padding(horizontal = 7.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f),
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(ChamferedTacticalShape(2.dp))
+                                    .background(accent.copy(alpha = if (isZombie || isDrone || active) 0.28f else 0.14f))
+                                    .border(0.7.dp, accent.copy(alpha = 0.85f), ChamferedTacticalShape(2.dp)),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = mode.code,
-                                    color = if (active) BgmiColors.GoldHighlight else BgmiColors.TextSecondary,
+                                    text = glyph,
+                                    color = accent,
                                     fontFamily = ArmaxFonts.HudChakra,
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = mode.label,
-                                    color = if (active) BgmiColors.TextPrimary else BgmiColors.TextSecondary,
-                                    fontFamily = ArmaxFonts.HudChakra,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = if (isZombie || isDrone) 9.sp else 7.sp,
+                                    fontWeight = FontWeight.Black,
                                 )
                             }
                             Text(
-                                text = "${mode.maxPlayers}P",
-                                color = if (active) BgmiColors.GoldHighlight else BgmiColors.TextSecondary,
+                                text = displayTitle,
+                                color = when {
+                                    active -> Color.White
+                                    isZombie -> Color(0xFFCCFF90)
+                                    isDrone -> Color(0xFFB2EBF2)
+                                    else -> BgmiColors.TextSecondary
+                                },
                                 fontFamily = ArmaxFonts.HudChakra,
-                                fontSize = 7.5.sp,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isZombie || isDrone) {
+                            Text(
+                                text = if (isZombie) "PVE" else "AIR",
+                                color = BgmiColors.Obsidian,
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 6.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier
+                                    .clip(ChamferedTacticalShape(2.dp))
+                                    .background(accent)
+                                    .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                            )
+                        } else {
+                            Text(
+                                text = "${mode.maxPlayers}P",
+                                color = if (active) accent else BgmiColors.TextSecondary,
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 7.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         }
                     }
                 }
+
+                // Difficulty Selector (RECRUIT default — fair & fun!)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    DifficultyLevel.entries.forEach { lvl ->
+                        val active = lvl == difficulty
+                        val lvlCol = when (lvl) {
+                            DifficultyLevel.RECRUIT -> BgmiColors.TokenEmerald
+                            DifficultyLevel.VETERAN -> BgmiColors.BattlegroundGold
+                            DifficultyLevel.NIGHTMARE -> Color(0xFFFF5252)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(ChamferedTacticalShape(2.dp))
+                                .background(if (active) lvlCol else Color(0xFF1A1F28))
+                                .border(0.7.dp, lvlCol.copy(alpha = if (active) 1f else 0.4f), ChamferedTacticalShape(2.dp))
+                                .clickable { onSelectDifficulty(lvl) }
+                                .padding(vertical = 2.5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = lvl.shortLabel,
+                                color = if (active) BgmiColors.Obsidian else BgmiColors.TextSecondary,
+                                fontFamily = ArmaxFonts.HudChakra,
+                                fontSize = 6.5.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // AI BOTS: ON / OFF Toggle (for FFA / TDM / BR)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(ChamferedTacticalShape(2.dp))
+                        .background(if (aiBotsEnabled) Color(0xFF142A24) else Color(0xFF28191A))
+                        .border(
+                            0.7.dp,
+                            if (aiBotsEnabled) BgmiColors.TokenEmerald.copy(alpha = 0.7f) else Color(0xFFFF5252).copy(alpha = 0.55f),
+                            ChamferedTacticalShape(2.dp),
+                        )
+                        .clickable { onToggleAiBots(!aiBotsEnabled) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "AI BOTS (FFA/TDM/BR)",
+                        color = BgmiColors.TextPrimary,
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 6.8.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = if (aiBotsEnabled) "ON" else "OFF",
+                        color = if (aiBotsEnabled) BgmiColors.TokenEmerald else Color(0xFFFF8A80),
+                        fontFamily = ArmaxFonts.HudChakra,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Squad / Duo / Solo + Quick LAN/CAL/HUD Panel
             Column(

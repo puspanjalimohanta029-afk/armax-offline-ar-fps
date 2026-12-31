@@ -70,7 +70,7 @@ data class PosePoint(
 }
 
 enum class HitZone(val label: String, val damageMultiplier: Float) {
-    HEADSHOT("HEADSHOT", 2.25f),
+    HEADSHOT("HEADSHOT", 2.2f),
     TORSO("TORSO", 1.0f),
     LIMBS("LIMBS", 0.75f),
     MISS("MISS", 0f),
