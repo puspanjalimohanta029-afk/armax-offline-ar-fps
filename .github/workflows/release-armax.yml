@@ -196,7 +196,7 @@ jobs:
               print(f"MediaPipe task: {len(mp_task)} ({sum(i.file_size for i in mp_task)/1024/1024:.2f} MB)")
               print(f"Compiled res/ PNGs (icons/assets): {len(res_pngs)} ({sum(i.file_size for i in res_pngs)/1024:.1f} KB), XMLs: {len(res_xmls)}")
 
-              assert len(clean_glbs) >= 111, f"Expected >= 111 clean_glb files, got {len(clean_glbs)}"
+              assert len(clean_glbs) >= 113, f"Expected >= 113 clean_glb files, got {len(clean_glbs)}"
               assert len(kenney_glbs) >= 19, f"Expected >= 19 Kenney GLBs, got {len(kenney_glbs)}"
               assert len(guns_glbs) >= 20, f"Expected >= 20 guns/ GLBs, got {len(guns_glbs)}"
               assert len(sfx) >= 100, f"Expected >= 100 SFX files, got {len(sfx)}"
@@ -232,7 +232,7 @@ jobs:
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Critical Spatial AR & Unobstructed ADS Scope Fix (__TAG__):** Adds a **true 3DoF world-space AR camera (`TYPE_GAME_ROTATION_VECTOR`)** so zombies, drones, crates, and recall towers stay anchored in one physical spot around your room (turning `90°` swings enemies cleanly off-screen into **360° `BEHIND` / `◀` / `▶` threat arrow bubbles**), removes all floating detached ADS boxes, mounts a **hollow open-window 3D holographic reflex sight (`holo_ring_frame.glb`)** cleanly on top of every weapon's measured `maxY`, and keeps 3D enemies visible right through both 1.25x Holo ADS and 2x–8x optical sniper scopes.
+          **Critical Enemy Overhaul (__TAG__):** Replaces all placeholder enemy shapes and frozen `14m` targets with **5 articulated, PBR-textured 3D enemy `.glb` models** (`enemy_bot_operator.glb`, `enemy_zombie.glb`, `enemy_boss_zombie.glb`, `enemy_drone.glb`, `enemy_boss_drone.glb`), a **60 FPS procedural limb/rotor/shield animator (`EnemyAnimator`)**, a **60 Hz world-space combat AI engine (`ArmaxEnemyAiEngine`)** with active advancing, strafing, `0.75s` crimson-orange attack telegraphs, glowing 3D enemy tracer/plasma projectiles, and **exact 3D world-space raycast dual hit detection** (single-ray, 8-pellet shotgun cone, RPG-7 AoE splash, plus offline MediaPipe Pose fallback for real-human LAN PvP).
 
           ---
 
@@ -244,10 +244,14 @@ jobs:
           ---
 
           ## What's New in __TAG__
-          - **True 3DoF World-Space AR Camera (`SpatialArCameraTracker`):** Uses `Sensor.TYPE_GAME_ROTATION_VECTOR` (`SENSOR_DELAY_GAME`, zero magnetometer drift, fallback to `TYPE_ROTATION_VECTOR`), remapped for landscape `ROTATION_90`/`270` with quaternion slerp smoothing (`alpha = 0.25f`) and optional ARCore 6DoF pose override support (`setArCorePoseOverride`).
-          - **Room-Anchored 3D Enemies & 360° `BEHIND` Threat Arrows:** Spawns Drones (`y = +0.25f..+1.35f`, `5m..14m`) and Zombies (`y = -1.2f`, stopping at `1.8m`, first target straight ahead at `0°`) at fixed 3D world positions around the player, with pixel-accurate world-projected HP bars above each enemy's head and orbiting `BEHIND` / `◀` / `▶` edge badges whenever an enemy rotates out of FOV.
-          - **Unobstructed ADS Sights (`holo_ring_frame.glb`):** Removes the 3 floating detached boxes above the weapon receiver, hides procedural hands during ADS (`adsProgress > 0.25f`), seats the hollow open-window 3D reflex sight flush on top of each weapon's measured `maxY`, aligns ADS eye-line straight through the empty center aperture at `z = -0.34f` (`near = 0.03f`), and cleanly hides only the 3D gun/hands/holo frame once `adsProgress >= 0.65f` for `2x–8x` scopes while keeping 3D enemies visible through the lens.
-          - **Includes All Prior Armax Upgrades:** **111** sanitized `.glb` models across all 6 weapon packs + 3D enemies/grenades/props/optics, Filament `discard = true` transparency + pure OpenGL ES 3.0 translucent fallback, M416 default + 10 Lv 1 unlocked guns + `TRY IT IN AR`, 500ms CameraX room lighting estimation, BGMI Tactical Gold UI/UX & fullscreen, 6 bundled Google Fonts, and singleton `ArmaxEmotionalAudioDirector` with 10 offline horror-inspired score stems.
+          - **5 Articulated, PBR-Textured 3D Enemy Models (`113` total verified `.glb`s):**
+            - `enemy_bot_operator.glb` — Tactical soldier holding a rifle with glowing FFA Cyan / TDM Red & Blue visor and team trim (grounded feet).
+            - `enemy_zombie.glb` & `enemy_boss_zombie.glb` — Hunched tattered humanoid zombies with toxic eyes and Boss weak-spot core.
+            - `enemy_drone.glb` & `enemy_boss_drone.glb` — Armored titanium/hazard-gold rotor drones with spinning rotors, red eye, and translucent cyan Boss energy shield ring.
+          - **60 FPS Procedural `EnemyAnimator`:** Articulated leg stride, zombie claw sway, torso bob, rotor spin, Boss shield pulse, `90ms` white/gold hit flash, backward flinch stagger recoil, `0.75s` pulsing crimson-orange telegraph glow, and collapse/shrink dissolve on elimination.
+          - **60 Hz World-Space Combat AI (`ArmaxEnemyAiEngine`) & Projectiles:** Bots close from `9m–14m` to `4.5m–8.5m`, strafe laterally, reposition on hit, telegraph, and fire glowing 3D tracer bolts; Zombies shamble down to `1.8m` melee strikes; Drones fly 3D figure-8 paths (`-0.2m..+1.5m`) and fire plasma orbs. Player hits deduct shield first then HP with directional red edge arrows, screen shake, damage SFX, haptics, and low-HP heartbeat below 25%.
+          - **Dual Hit Detection (Exact 3D Raycast + MediaPipe Pose):** Crosshair raycast prioritizes **Boss Weak-Spot Core (`2.5×` during telegraph/shield-down)** → **Head Sphere (`2.2×`)** → **Torso Capsule (`1.0×`)** with `+12%` mobile AR aim-assist padding, 8-pellet shotgun spread cone, and `4.5m` RPG-7/Heavy AoE splash. Overhead HUD bars display enemy **name + live distance + pulsing crimson `!` telegraph badge + HP bar**.
+          - **Preserves All Prior Armax Systems:** CameraX 720p translucent Filament (`discard = true`) + GLES 3.0 fallback, true 3DoF `TYPE_GAME_ROTATION_VECTOR` room-anchored AR camera, 360° `BEHIND` threat arrows, unobstructed `holo_ring_frame.glb` 1.25x Holo & 2x–8x optical scopes, M416 default + 10 Lv 1 unlocked guns, 6 bundled Google Fonts, and `ArmaxEmotionalAudioDirector` with 10 offline score stems + 121 SFX.
 
           ---
 
