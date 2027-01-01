@@ -24,7 +24,7 @@ class ArEntrySmokeTest {
 
         modes.forEach { mode ->
             val initialEnemies = when (mode) {
-                GameMode.FREE_FOR_ALL -> ai.spawnBotSquad(count = 4, teamMode = false, playerYawDeg = 0f)
+                GameMode.FREE_FOR_ALL, GameMode.PRIVATE_QR -> ai.spawnBotSquad(count = 4, teamMode = false, playerYawDeg = 0f)
                 GameMode.LAN_TDM -> ai.spawnBotSquad(count = 4, teamMode = true, playerYawDeg = 0f)
                 GameMode.BATTLE_ROYALE -> ai.spawnBotSquad(count = 5, teamMode = false, playerYawDeg = 0f)
                 GameMode.ZOMBIE_WAVE -> ai.spawnZombieWave(wave = 1, playerYawDeg = 0f)
