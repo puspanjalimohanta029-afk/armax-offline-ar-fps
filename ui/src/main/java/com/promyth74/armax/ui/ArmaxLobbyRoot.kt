@@ -36,6 +36,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +49,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.promyth74.armax.core.ArmaxAssetCatalog
 import com.promyth74.armax.core.ArmaxBrand
+import com.promyth74.armax.core.ArmaxCrashGuard
 import com.promyth74.armax.core.ArmaxSettings
 import com.promyth74.armax.core.ArmaxSettingsRepository
 import com.promyth74.armax.core.GameMode
@@ -137,6 +143,11 @@ fun ArmaxLobbyRoot(
     var showCalibrationDialog by remember { mutableStateOf(false) }
     var showDeployDialog by remember { mutableStateOf(false) }
     var lastCrateResult by remember { mutableStateOf<CrateOpenResult?>(null) }
+    var unreadCrashReport by remember {
+        mutableStateOf(
+            if (ArmaxCrashGuard.hasUnreadCrash(context)) ArmaxCrashGuard.readLastCrash(context) else null,
+        )
+    }
 
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -613,6 +624,95 @@ fun ArmaxLobbyRoot(
                         }
                     },
                     onDismiss = { showCalibrationDialog = false },
+                )
+            }
+
+            // Built-in On-Phone Previous Crash Report Dialog
+            val activeCrashReport = unreadCrashReport
+            if (stage == AppStage.LOBBY && activeCrashReport != null) {
+                PreviousCrashReportDialog(
+                    reportText = activeCrashReport,
+                    onCopied = { showToast("Crash log copied to clipboard") },
+                    onDismiss = {
+                        ArmaxCrashGuard.markCrashDismissed(context)
+                        unreadCrashReport = null
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviousCrashReportDialog(
+    reportText: String,
+    onCopied: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalArmaxPalette.current
+    val clipboard = LocalClipboardManager.current
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(560.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(palette.surface)
+                .border(1.5.dp, palette.primaryAccent, RoundedCornerShape(8.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "PREVIOUS CRASH REPORT",
+                    color = palette.primaryAccent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.4.sp,
+                )
+                Text(
+                    text = "Armax captured an unexpected close on your last run. Copy this log to share or view it later in Settings → Credits / Diagnostics.",
+                    color = palette.textSecondary,
+                    fontSize = 10.sp,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(170.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF0A0E14))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp),
+            ) {
+                Text(
+                    text = reportText,
+                    color = Color(0xFFD5E3EE),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 12.sp,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TacticalButton(
+                    text = "COPY LOG",
+                    accentColor = palette.secondaryAccent,
+                    onClick = {
+                        clipboard.setText(AnnotatedString(reportText))
+                        onCopied()
+                    },
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                TacticalButton(
+                    text = "DISMISS",
+                    accentColor = palette.primaryAccent,
+                    contentColor = Color.White,
+                    onClick = onDismiss,
                 )
             }
         }

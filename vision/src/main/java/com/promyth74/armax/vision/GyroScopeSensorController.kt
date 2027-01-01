@@ -24,9 +24,9 @@ class GyroScopeSensorController(
     private val onState: (GyroScopeSensorState) -> Unit,
 ) : SensorEventListener {
 
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val rotationSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-    private val gyroSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    private val sensorManager: SensorManager? = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val rotationSensor: Sensor? = runCatching { sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) }.getOrNull()
+    private val gyroSensor: Sensor? = runCatching { sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE) }.getOrNull()
 
     private val rotationMatrix = FloatArray(9)
     private val orientationAngles = FloatArray(3)
@@ -36,36 +36,44 @@ class GyroScopeSensorController(
     private var parallaxY: Float = 0f
 
     fun start() {
+        val sm = sensorManager ?: return
         rotationSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            runCatching { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         }
         gyroSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            runCatching { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         }
     }
 
     fun stop() {
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager?.unregisterListener(this) }
     }
 
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
             Sensor.TYPE_ROTATION_VECTOR -> {
-                SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                SensorManager.getOrientation(rotationMatrix, orientationAngles)
-                val deg = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
-                azimuthDeg = (deg + 360f) % 360f
+                if (event.values.size < 3 || !event.values.take(3).all { it.isFinite() }) return
+                runCatching {
+                    SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                    SensorManager.getOrientation(rotationMatrix, orientationAngles)
+                    val deg = Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
+                    if (deg.isFinite()) {
+                        azimuthDeg = (deg + 360f) % 360f
+                    }
+                }
             }
             Sensor.TYPE_GYROSCOPE -> {
+                if (event.values.size < 2) return
                 // Smooth damped reflex reticle parallax (subtle shift proportional to angular velocity)
                 val gx = event.values[0]
                 val gy = event.values[1]
+                if (!gx.isFinite() || !gy.isFinite()) return
                 val targetX = (gy * 18f).coerceIn(-22f, 22f)
                 val targetY = (gx * 14f).coerceIn(-16f, 16f)
                 parallaxX = parallaxX * 0.72f + targetX * 0.28f
                 parallaxY = parallaxY * 0.72f + targetY * 0.28f
-                if (abs(parallaxX) < 0.05f) parallaxX = 0f
-                if (abs(parallaxY) < 0.05f) parallaxY = 0f
+                if (abs(parallaxX) < 0.05f || !parallaxX.isFinite()) parallaxX = 0f
+                if (abs(parallaxY) < 0.05f || !parallaxY.isFinite()) parallaxY = 0f
             }
         }
         onState(

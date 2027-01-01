@@ -153,6 +153,12 @@ object SpatialArMath {
         fovVerticalDeg: Float,
         aspectRatio: Float,
     ): ProjectedWorldPoint {
+        if (!worldX.isFinite() || !worldY.isFinite() || !worldZ.isFinite() ||
+            !fovVerticalDeg.isFinite() || !aspectRatio.isFinite() || aspectRatio <= 0.05f ||
+            cameraModelMatrix.size < 16 || !cameraModelMatrix[0].isFinite()
+        ) {
+            return ProjectedWorldPoint(false, -1f, -1f, true, 0f, 0f)
+        }
         // Camera position = column 3
         val dx = worldX - cameraModelMatrix[12]
         val dy = worldY - cameraModelMatrix[13]
@@ -182,11 +188,14 @@ object SpatialArMath {
             )
         }
 
-        val depth = -cz
+        val depth = (-cz).coerceAtLeast(0.05f)
         val ndcX = (cx / depth) / halfTanH
         val ndcY = (cy / depth) / halfTanV
         val screenX = (ndcX + 1f) * 0.5f
         val screenY = (1f - ndcY) * 0.5f
+        if (!screenX.isFinite() || !screenY.isFinite()) {
+            return ProjectedWorldPoint(false, -1f, -1f, false, relAzDeg, dist)
+        }
         val visible = screenX in -0.04f..1.04f && screenY in -0.06f..1.06f
 
         return ProjectedWorldPoint(
@@ -211,10 +220,11 @@ class SpatialArCameraTracker(
     private val context: Context,
 ) : SensorEventListener {
 
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val rotationSensor: Sensor? =
-        sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private val sensorManager: SensorManager? = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+    private val rotationSensor: Sensor? = runCatching {
+        sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    }.getOrNull()
 
     private val rawR = FloatArray(16)
     private val remappedR = FloatArray(16)
@@ -229,13 +239,17 @@ class SpatialArCameraTracker(
     private var registered = false
 
     fun start() {
-        if (registered || rotationSensor == null) return
-        registered = sensorManager.registerListener(this, rotationSensor, SensorManager.SENSOR_DELAY_GAME)
+        val sm = sensorManager ?: return
+        val sensor = rotationSensor ?: return
+        if (registered) return
+        registered = runCatching {
+            sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        }.getOrDefault(false)
     }
 
     fun stop() {
         if (!registered) return
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager?.unregisterListener(this) }
         registered = false
     }
 

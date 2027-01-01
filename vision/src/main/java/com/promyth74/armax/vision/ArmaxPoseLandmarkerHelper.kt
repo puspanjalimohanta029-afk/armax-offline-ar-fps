@@ -66,34 +66,46 @@ class ArmaxPoseLandmarkerHelper(
         latestTeamConfig = cfg
     }
 
+    private val poseLock = Any()
+
     fun initialize(useGpuIfAvailable: Boolean = false) {
-        if (poseLandmarker != null) return
-        val delegateOrder = if (useGpuIfAvailable) listOf(Delegate.GPU, Delegate.CPU) else listOf(Delegate.CPU)
-        for (delegate in delegateOrder) {
-            val ok = runCatching {
-                val baseOptions = BaseOptions.builder()
-                    .setDelegate(delegate)
-                    .setModelAssetPath(config.modelAssetPath)
-                    .build()
-                val options = PoseLandmarker.PoseLandmarkerOptions.builder()
-                    .setBaseOptions(baseOptions)
-                    .setMinPoseDetectionConfidence(config.minDetectionConfidence)
-                    .setMinTrackingConfidence(config.minTrackingConfidence)
-                    .setMinPosePresenceConfidence(config.minPresenceConfidence)
-                    .setNumPoses(config.maxNumPoses)
-                    .setRunningMode(RunningMode.LIVE_STREAM)
-                    .setResultListener { result, _ -> handleResult(result) }
-                    .setErrorListener { error -> onError(error.message ?: "PoseLandmarker error") }
-                    .build()
-                poseLandmarker = PoseLandmarker.createFromOptions(context, options)
-                true
-            }.getOrElse { ex ->
-                if (delegate == Delegate.CPU) {
-                    onError("Offline Pose model init failed: ${ex.message}")
-                }
-                false
+        synchronized(poseLock) {
+            if (poseLandmarker != null) return
+            val modelOk = runCatching {
+                context.assets.open(config.modelAssetPath).use { it.available() > 1024 }
+            }.getOrDefault(false)
+            if (!modelOk) {
+                onError("Offline Pose model missing or empty: ${config.modelAssetPath}")
+                return
             }
-            if (ok) return
+            val delegateOrder = if (useGpuIfAvailable) listOf(Delegate.GPU, Delegate.CPU) else listOf(Delegate.CPU)
+            for (delegate in delegateOrder) {
+                val ok = try {
+                    val baseOptions = BaseOptions.builder()
+                        .setDelegate(delegate)
+                        .setModelAssetPath(config.modelAssetPath)
+                        .build()
+                    val options = PoseLandmarker.PoseLandmarkerOptions.builder()
+                        .setBaseOptions(baseOptions)
+                        .setOutputSegmentationMasks(false)
+                        .setMinPoseDetectionConfidence(config.minDetectionConfidence)
+                        .setMinTrackingConfidence(config.minTrackingConfidence)
+                        .setMinPosePresenceConfidence(config.minPresenceConfidence)
+                        .setNumPoses(config.maxNumPoses)
+                        .setRunningMode(RunningMode.LIVE_STREAM)
+                        .setResultListener { result, _ -> handleResult(result) }
+                        .setErrorListener { error -> onError(error.message ?: "PoseLandmarker error") }
+                        .build()
+                    poseLandmarker = PoseLandmarker.createFromOptions(context, options)
+                    true
+                } catch (ex: Throwable) {
+                    if (delegate == Delegate.CPU) {
+                        onError("Offline Pose model init failed: ${ex.javaClass.simpleName}: ${ex.message}")
+                    }
+                    false
+                }
+                if (ok) return
+            }
         }
     }
 
@@ -153,12 +165,14 @@ class ArmaxPoseLandmarkerHelper(
             val bitmap = imageProxyToRotatedBitmap(imageProxy)
             if (bitmap != null) {
                 val mpImage = BitmapImageBuilder(bitmap).build()
-                landmarker.detectAsync(mpImage, nowMs)
+                synchronized(poseLock) {
+                    poseLandmarker?.detectAsync(mpImage, nowMs)
+                }
             }
-        } catch (ex: Exception) {
+        } catch (ex: Throwable) {
             onError("Pose frame error: ${ex.message}")
         } finally {
-            imageProxy.close()
+            runCatching { imageProxy.close() }
         }
     }
 
@@ -223,8 +237,10 @@ class ArmaxPoseLandmarkerHelper(
     }
 
     fun close() {
-        runCatching { poseLandmarker?.close() }
-        poseLandmarker = null
+        synchronized(poseLock) {
+            runCatching { poseLandmarker?.close() }
+            poseLandmarker = null
+        }
     }
 
     private data class YuvPlanes(

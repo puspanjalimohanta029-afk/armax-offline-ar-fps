@@ -453,17 +453,27 @@ fun ArCombatScreen(
     var prevVitalsHp by remember { mutableIntStateOf(vitals.hp) }
     var prevZonePhase by remember { mutableIntStateOf(brZone.phase) }
 
+    // Initialize MediaPipe PoseLandmarker asynchronously AFTER Frame 1 renders so AR entry is never blocked or crashed
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        delay(250L)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                poseHelper.initialize(useGpuIfAvailable = false)
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
-        poseHelper.initialize(useGpuIfAvailable = false)
-        sensorController.start()
-        if (settings.gpsRadarEnabled) gpsController.start()
-        if (settings.pttVoiceEnabled) pttRadio.startListening()
+        runCatching { sensorController.start() }
+        if (settings.gpsRadarEnabled) runCatching { gpsController.start() }
+        if (settings.pttVoiceEnabled) runCatching { pttRadio.startListening() }
         onDispose {
-            sensorController.stop()
-            gpsController.stop()
-            pttRadio.release()
-            poseHelper.close()
-            cameraController.release()
+            runCatching { sensorController.stop() }
+            runCatching { gpsController.stop() }
+            runCatching { pttRadio.release() }
+            runCatching { poseHelper.close() }
+            runCatching { cameraController.release() }
             // Never release singleton audioDirector — it smoothly crossfades back to Lobby!
         }
     }
@@ -1202,8 +1212,9 @@ fun ArCombatScreen(
                                 createdMs = now,
                             )
                         } else if (eval.isHit) {
-                            val teamBlocked = if (latestPose != null && latestPose!!.landmarks.isNotEmpty()) {
-                                mode == GameMode.LAN_TDM && latestPose!!.teamResult.isFriendlyFireBlocked
+                            val poseSnap = latestPose
+                            val teamBlocked = if (poseSnap != null && poseSnap.landmarks.isNotEmpty()) {
+                                mode == GameMode.LAN_TDM && poseSnap.teamResult.isFriendlyFireBlocked
                             } else {
                                 mode == GameMode.LAN_TDM &&
                                     simTargetEnabled &&

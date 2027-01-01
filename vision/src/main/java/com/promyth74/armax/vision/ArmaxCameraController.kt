@@ -40,6 +40,12 @@ class ArmaxCameraController(
         onBound: (minZoom: Float, maxZoom: Float) -> Unit = { _, _ -> },
         onError: (String) -> Unit = {},
     ) {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            onError("Camera permission required")
+            return
+        }
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             runCatching {

@@ -285,34 +285,39 @@ jobs:
       - name: Write release notes
         run: |
           cat <<'EOF' > RELEASE_NOTES.md
-          # Armax __TAG__ — Fair Combat Balance, Visible 3D Zombies/Bots & Dual Hitboxes (by promyth 74)
+          # Armax __TAG__ — Enter AR Crash Fix & On-Phone Crash Reporter (by promyth 74)
 
           > **Armax — Offline AR FPS LAN Multiplayer, created by promyth 74**
 
-          **Combat Balance, Visibility & Dual Hitboxes Overhaul (__TAG__):** Makes **ALL 5 modes** (`FFA`, `TDM`, `BR`, **`ZOMBIE SURVIVAL`**, **`DRONE ARENA`**) simultaneously visible in the Lobby with a **Difficulty Selector** (`RECRUIT` default, `VETERAN`, `NIGHTMARE`) and **`AI BOTS: ON/OFF`** toggle; spawns the first 2 enemies **right inside your live forward 55° view cone** with a **3.0s Spawn Shield grace period**; enforces fair single-attacker pacing (`6–10 HP`, `60%` accuracy, `1.0s` / `1.1s` behind-player warning telegraph, **no DBNO in Solo/FFA**, and **`+8/sec` out-of-combat shield regen after 6s**); boosts high-contrast articulated 3D enemy visibility; upgrades **dual hitboxes** (`HEAD 2.2×`, `TORSO 1.0×`, `LIMBS 0.75×`, `WEAK_SPOT 2.5×`, `20%` Pose head pad, `10%` Pose torso quad pad) plus authoritative LAN **`HIT_CLAIM`** host resolution and a live **Hitbox Debug Overlay** toggle!
+          **Stability Hardening & Diagnostics (__TAG__):** Eliminates every Frame-0 **"Enter AR" crash vector** found in `v1.6.0` and adds a built-in **on-phone crash reporter (`ArmaxCrashGuard`)** so any future unexpected error can be viewed and copied directly on your device!
 
           ---
 
           ## Downloads
-          - **`Armax-__TAG__-release.apk`** — Permanently signed (V1+V2+V3, `CN=promyth 74, O=Armax`) universal release APK (`arm64-v8a` + `armeabi-v7a`, `minSdk = 30`, `targetSdk = 35`, 16 KB page aligned). Upgrades cleanly over `v1.5.1` without uninstalling!
+          - **`Armax-__TAG__-release.apk`** — Permanently signed (V1+V2+V3, `CN=promyth 74, O=Armax`) universal release APK (`arm64-v8a` + `armeabi-v7a`, `minSdk = 30`, `targetSdk = 35`, 16 KB page aligned). Upgrades cleanly over `v1.5.1` and `v1.6.0` without uninstalling!
           - **`Armax-__TAG__-debug.apk`** — Backup debug build (`com.promyth74.armax.debug` for side-by-side testing).
           - **`SHA256SUMS.txt`** — SHA-256 verification checksums.
 
           ---
 
-          ## What's New in __TAG__
-          - **All 5 Modes Visible Simultaneously in Lobby:** Compact non-clipping `OPERATIONS` rail displaying `FREE-FOR-ALL (FFA)`, `TEAM DEATHMATCH`, `BATTLE ROYALE (BR)`, **`ZOMBIE SURVIVAL`** (toxic-green `☣` biohazard badge), and **`DRONE ARENA`** (cyan `◈` badge), plus `RECRUIT | VETERAN | NIGHTMARE` Difficulty Selector and `AI BOTS (FFA/TDM/BR): ON/OFF`.
-          - **Forward-Cone Spawning & Fair Combat Balance:**
-            - First 2 enemies spawn directly inside your live forward `55°` camera cone (`7m–10m`), remaining enemies around `±75°..±140°`.
-            - **`3.0s` Spawn Shield Grace Period** at match start and after respawns (zero damage dealt).
-            - **Max 1 simultaneous attacker**, fair **`6–10 HP` @ `60%` accuracy** on `RECRUIT` (whizzing tracer/plasma bolts!), `1.0s` visible telegraph (`1.1s` behind-player warning banner!).
-            - **Fixed FFA/Solo DBNO Bug:** DBNO + Revive/Recall only triggers in Duo/Squad TDM & BR. FFA/TDM give a clean 3s respawn; Solo Zombie Survival / Drone Arena give instant Game Over + `RETRY`.
-            - **Auto Shield Regen:** Recharges `+8/sec` after `6s` out of combat.
-          - **High-Visibility Articulated 3D Enemies & Dual Hitboxes:**
-            - Boosted high-contrast emissive trim & eyes (`ZOMBIE` neon-green, `BOSS ZOMBIE` crimson/toxic core, `RED/BLUE BOT`, bright amber FFA bots, gold/cyan `DRONE`).
-            - Multi-zone 3D raycast (`HEAD 2.2×`, `WEAK_SPOT 2.5×`, `TORSO 1.0×`, `LIMBS 0.75×`, `+15%` aim-assist pad).
-            - MediaPipe Pose updated to `20%` head circle pad, `10%` outward torso quad pad, `2.2×` headshot multiplier, and authoritative LAN TCP `HIT_CLAIM` -> `HIT_CONFIRMED`, `DAMAGE_TAKEN`, `KILL_FEED`, and `TAG_CARD_TRIGGER` resolution.
-            - New **`Settings -> Gameplay -> Show Hitbox Debug Overlay`** rendering live Pose skeletons and projected 3D enemy hitboxes!
+          ## What's Fixed in __TAG__
+          - **Filament & Articulated Enemy Safety (Zero Native SIGSEGV):**
+            - Every `materialInstance.setParameter(...)` call in `EnemyAnimator.kt` and `ArmaxFpsWeaponView.kt` is guarded with `hasParameter(...)` and null checks.
+            - `EnemyAnimator` caches static mesh color state instead of spamming material updates 60×/sec.
+            - Staggered enemy & projectile GLB spawning (**1 new asset per frame**) wrapped in non-fatal `runCatching` guards.
+            - Zero `createInstancedAsset()` calls and zero `!!` force-unwraps across `render/`, `vision/`, and `ArCombatScreen.kt`.
+          - **Async MediaPipe Pose Init & Thread Safety:**
+            - `PoseLandmarker` initializes asynchronously **after Frame 1** (`withFrameNanos` + `delay(250L)` on `Dispatchers.Default`) inside `try/catch (Throwable)`.
+            - Defaults to `Delegate.CPU` with `setOutputSegmentationMasks(false)`, verifies `pose_landmarker_lite.task` before load, and synchronizes `initialize` / `detectAsync` / `close` under `poseLock`.
+          - **CameraX, Sensor & Frame-0 Math Guards:**
+            - Explicit `CAMERA` permission guard before CameraX `bind(...)`.
+            - Safe `as? SensorManager` casts and `runCatching` registration/unregistration + `isFinite()` guards in `SpatialArCameraTracker` and `GyroScopeSensorController`.
+            - `0x0` viewport, `aspectRatio <= 0.05f`, short matrix, and `NaN` guards in `SpatialArMath.projectWorldPoint` and `ArmaxFpsWeaponView`.
+          - **Built-in On-Phone Crash Reporter (`ArmaxCrashGuard`):**
+            - Captures timestamp, app version, Android API level, device model, ABIs, exception message, and stack trace to `filesDir/last_crash.txt`.
+            - On next Lobby launch, displays a scrollable **"Previous Crash Report"** modal with **`COPY LOG`** and **`DISMISS`** (also accessible anytime under **`Settings → Credits / Diagnostics`**).
+          - **New Smoke Tests:**
+            - `ArEntrySmokeTest` (all 5 modes initialize & tick Frame 0 cleanly), `SpatialArFrameZeroSmokeTest` (`0x0` / `NaN` / short matrices), and `AssetIntegritySmokeTest` (32+ weapon GLBs, 5 enemy GLBs, `holo_ring_frame.glb`, `pose_landmarker_lite.task`, and `ArmaxCrashGuard` report format).
           EOF
           sed -i "s/__TAG__/${VERSION_TAG}/g" RELEASE_NOTES.md
 
@@ -320,7 +325,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VERSION_TAG }}
-          name: Armax ${{ env.VERSION_TAG }} — Fair Combat Balance, Visible 3D Zombies/Bots & Dual Hitboxes by promyth 74
+          name: Armax ${{ env.VERSION_TAG }} — Enter AR Crash Fix & On-Phone Crash Reporter by promyth 74
           body_path: RELEASE_NOTES.md
           draft: false
           prerelease: false

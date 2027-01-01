@@ -38,12 +38,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.promyth74.armax.core.ArmaxBrand
+import com.promyth74.armax.core.ArmaxCrashGuard
 import com.promyth74.armax.core.ArmaxHapticsEngine
 import com.promyth74.armax.core.ArmaxSettings
 import com.promyth74.armax.core.ControlLayoutPreset
@@ -1063,6 +1069,92 @@ private fun CreditsBlock(compact: Boolean) {
                 Text(text = title, color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(text = desc, color = palette.textSecondary, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        CrashDiagnosticsCard()
+    }
+}
+
+@Composable
+private fun CrashDiagnosticsCard() {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val palette = LocalArmaxPalette.current
+    var crashLog by remember { mutableStateOf(ArmaxCrashGuard.readLastCrash(context)) }
+    var copiedNotice by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(palette.background.copy(alpha = 0.72f))
+            .border(1.dp, if (crashLog != null) palette.primaryAccent else palette.hairline, RoundedCornerShape(6.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "DIAGNOSTICS / LAST CRASH LOG",
+                    color = if (crashLog != null) palette.primaryAccent else palette.secondaryAccent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.1.sp,
+                )
+                Text(
+                    text = if (crashLog != null) "Stored locally in filesDir/last_crash.txt" else "No crash recorded on this device.",
+                    color = palette.textSecondary,
+                    fontSize = 9.sp,
+                )
+            }
+            if (crashLog != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TacticalButton(
+                        text = if (copiedNotice) "COPIED" else "COPY LOG",
+                        accentColor = palette.secondaryAccent,
+                        onClick = {
+                            crashLog?.let {
+                                clipboard.setText(AnnotatedString(it))
+                                copiedNotice = true
+                            }
+                        },
+                    )
+                    TacticalButton(
+                        text = "CLEAR",
+                        filled = false,
+                        onClick = {
+                            ArmaxCrashGuard.clearLastCrash(context)
+                            crashLog = null
+                            copiedNotice = false
+                        },
+                    )
+                }
+            }
+        }
+        if (crashLog != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color(0xFF0A0E14))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(4.dp))
+                    .verticalScroll(rememberScrollState())
+                    .padding(8.dp),
+            ) {
+                Text(
+                    text = crashLog.orEmpty(),
+                    color = Color(0xFFD5E3EE),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 12.sp,
+                )
             }
         }
     }

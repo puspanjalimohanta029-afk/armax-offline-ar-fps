@@ -681,10 +681,11 @@ class ArmaxFpsWeaponView(
             loadedAttachmentsKey = attKey
         }
 
-        // Apply PBR skin preset
+        // Apply PBR skin preset safely (ZERO force-unwrap !!)
         val desiredSkinKey = "${activeSkinPreset.id}:${skinTintOverrideHex ?: 0L}"
-        if (activeWeaponAsset != null && desiredSkinKey != lastAppliedSkinId) {
-            applyPbrSkinToAsset(activeWeaponAsset!!, activeSkinPreset, skinTintOverrideHex)
+        val loadedWeapon = activeWeaponAsset
+        if (loadedWeapon != null && desiredSkinKey != lastAppliedSkinId) {
+            applyPbrSkinToAsset(loadedWeapon, activeSkinPreset, skinTintOverrideHex)
             childAttachmentAssets.forEach { applyPbrSkinToAsset(it, activeSkinPreset, skinTintOverrideHex) }
             lastAppliedSkinId = desiredSkinKey
         }
@@ -694,8 +695,10 @@ class ArmaxFpsWeaponView(
             updateShowcaseTransform(eng, dtSec, frameTimeNanos)
         } else {
             updateFirstPersonTransform(eng, dtSec)
-            syncAndAnimateWorldObjects(eng, frameTimeNanos)
-            syncAndAnimateProjectiles(eng, frameTimeNanos)
+            if (currentSurfaceWidth > 0 && currentSurfaceHeight > 0) {
+                syncAndAnimateWorldObjects(eng, frameTimeNanos)
+                syncAndAnimateProjectiles(eng, frameTimeNanos)
+            }
         }
 
         // Render frame (log errors instead of silently swallowing)
@@ -724,9 +727,12 @@ class ArmaxFpsWeaponView(
             adsTargetY = adsTargetY,
         )
 
-        // 1. Update TRUE 3DoF / ARCore 6DoF WORLD CAMERA model matrix
+        // 1. Update TRUE 3DoF / ARCore 6DoF WORLD CAMERA model matrix (guarded against NaN/Inf!)
         spatialCameraTracker.copyWorldCameraMatrix(worldCameraMatrix)
-        if (state.cameraKickPitchDeg > 0.01f) {
+        if (!worldCameraMatrix.all { it.isFinite() }) {
+            Matrix.setIdentityM(worldCameraMatrix, 0)
+        }
+        if (state.cameraKickPitchDeg.isFinite() && state.cameraKickPitchDeg > 0.01f) {
             Matrix.rotateM(worldCameraMatrix, 0, state.cameraKickPitchDeg * 0.45f, 1f, 0f, 0f)
         }
         camera?.setModelMatrix(worldCameraMatrix)
@@ -831,14 +837,24 @@ class ArmaxFpsWeaponView(
         val aspect = if (currentSurfaceHeight > 0) currentSurfaceWidth.toFloat() / currentSurfaceHeight.toFloat() else 16f / 9f
         val projectedList = ArrayList<ProjectedEntityHud>(pendingWorldObjects.size)
 
+        var createdThisFrame = 0
         pendingWorldObjects.forEachIndexed { idx, obj ->
             val existing = worldNodes[obj.id]
-            val node = if (existing == null || existing.kind != obj.kind || existing.isBoss != obj.isBoss || existing.loadedFromPath != obj.customGlbPath) {
+            val needsCreate = existing == null || existing.kind != obj.kind || existing.isBoss != obj.isBoss || existing.loadedFromPath != obj.customGlbPath
+            val node = if (needsCreate) {
+                if (createdThisFrame >= 1) {
+                    return@forEachIndexed // Stagger 1 enemy GLB per frame to prevent Frame-0 OOM/SIGSEGV!
+                }
+                createdThisFrame += 1
                 existing?.let {
                     runCatching { scn.removeEntities(it.asset.entities) }
                     runCatching { loader.destroyAsset(it.asset) }
                 }
-                createWorldNode(eng, scn, loader, resLoader, obj)?.also { worldNodes[obj.id] = it }
+                runCatching {
+                    createWorldNode(eng, scn, loader, resLoader, obj)
+                }.onFailure { t ->
+                    Log.w(TAG, "Non-fatal enemy spawn failure for ${obj.id}: ${t.message}")
+                }.getOrNull()?.also { worldNodes[obj.id] = it }
             } else {
                 existing
             } ?: return@forEachIndexed
@@ -944,8 +960,11 @@ class ArmaxFpsWeaponView(
         }
 
         val spin = ((frameTimeNanos / 1_000_000_000.0) * 540.0 % 360.0).toFloat()
+        var createdProjThisFrame = 0
         pendingProjectiles.forEach { proj ->
             val node = projectileNodes[proj.id] ?: run {
+                if (createdProjThisFrame >= 1) return@forEach
+                createdProjThisFrame += 1
                 val buf = if (proj.isPlasma) {
                     ProceduralGlbFactory.buildGlbFromBoxes(
                         listOf(
@@ -988,6 +1007,7 @@ class ArmaxFpsWeaponView(
                 ProjectileNode(asset, proj.isPlasma).also { projectileNodes[proj.id] = it }
             }
 
+            if (!proj.x.isFinite() || !proj.y.isFinite() || !proj.z.isFinite()) return@forEach
             val inst = tm.getInstance(node.asset.root)
             if (inst != 0) {
                 val yaw = Math.toDegrees(kotlin.math.atan2((-proj.x).toDouble(), (-proj.z).toDouble())).toFloat()
@@ -1308,23 +1328,24 @@ class ArmaxFpsWeaponView(
             for (p in 0 until primCount) {
                 val mi = rm.getMaterialInstanceAt(inst, p) ?: continue
                 runCatching {
+                    val mat = mi.material
                     when (skin) {
                         KenneyPbrSkinPreset.KENNEY_CLEAN_TACTICAL -> {
-                            mi.setParameter("metallicFactor", skin.metallic)
-                            mi.setParameter("roughnessFactor", skin.roughness)
-                            mi.setParameter("emissiveFactor", 0f, 0f, 0f)
+                            if (mat.hasParameter("metallicFactor")) mi.setParameter("metallicFactor", skin.metallic)
+                            if (mat.hasParameter("roughnessFactor")) mi.setParameter("roughnessFactor", skin.roughness)
+                            if (mat.hasParameter("emissiveFactor")) mi.setParameter("emissiveFactor", 0f, 0f, 0f)
                         }
                         KenneyPbrSkinPreset.CYBER_PHONK_NEON -> {
-                            mi.setParameter("baseColorFactor", 0.35f + r * 0.65f, 0.35f + g * 0.65f, 0.35f + b * 0.65f, 1.0f)
-                            mi.setParameter("metallicFactor", skin.metallic)
-                            mi.setParameter("roughnessFactor", skin.roughness)
-                            mi.setParameter("emissiveFactor", er * 0.42f, eg * 0.42f, eb * 0.42f)
+                            if (mat.hasParameter("baseColorFactor")) mi.setParameter("baseColorFactor", 0.35f + r * 0.65f, 0.35f + g * 0.65f, 0.35f + b * 0.65f, 1.0f)
+                            if (mat.hasParameter("metallicFactor")) mi.setParameter("metallicFactor", skin.metallic)
+                            if (mat.hasParameter("roughnessFactor")) mi.setParameter("roughnessFactor", skin.roughness)
+                            if (mat.hasParameter("emissiveFactor")) mi.setParameter("emissiveFactor", er * 0.42f, eg * 0.42f, eb * 0.42f)
                         }
                         KenneyPbrSkinPreset.PROMYTH_GOLD_MYTHIC -> {
-                            mi.setParameter("baseColorFactor", 1.0f, 0.84f, 0.22f, 1.0f)
-                            mi.setParameter("metallicFactor", 0.92f)
-                            mi.setParameter("roughnessFactor", 0.22f)
-                            mi.setParameter("emissiveFactor", 0.16f, 0.09f, 0.0f)
+                            if (mat.hasParameter("baseColorFactor")) mi.setParameter("baseColorFactor", 1.0f, 0.84f, 0.22f, 1.0f)
+                            if (mat.hasParameter("metallicFactor")) mi.setParameter("metallicFactor", 0.92f)
+                            if (mat.hasParameter("roughnessFactor")) mi.setParameter("roughnessFactor", 0.22f)
+                            if (mat.hasParameter("emissiveFactor")) mi.setParameter("emissiveFactor", 0.16f, 0.09f, 0.0f)
                         }
                     }
                 }
